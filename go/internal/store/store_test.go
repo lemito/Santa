@@ -21,6 +21,23 @@ func TestCreateGameValidatesTitleBeforeDatabase(t *testing.T) {
 	}
 }
 
+func TestInputValidationErrorsAreTyped(t *testing.T) {
+	s := &Store{}
+	if _, err := s.CreateGame(context.Background(), uuid.New(), ""); !errors.Is(err, ErrValidation) {
+		t.Fatalf("CreateGame error=%v, want ErrValidation", err)
+	}
+	if err := s.Configure(context.Background(), uuid.New(), uuid.New(), 1, []string{"one@example.test"}, nil); !errors.Is(err, ErrValidation) {
+		t.Fatalf("Configure error=%v, want ErrValidation", err)
+	}
+	longMessage := strings.Repeat("x", 5001)
+	if err := s.SetMessage(context.Background(), uuid.New(), uuid.New(), longMessage); !errors.Is(err, ErrValidation) {
+		t.Fatalf("SetMessage error=%v, want ErrValidation", err)
+	}
+	if err := s.SetRecipientMessage(context.Background(), uuid.New(), uuid.New(), longMessage); !errors.Is(err, ErrValidation) {
+		t.Fatalf("SetRecipientMessage error=%v, want ErrValidation", err)
+	}
+}
+
 func TestPostgresConstraintsAndLifecycle(t *testing.T) {
 	connection := os.Getenv("SANTA_TEST_DB")
 	if connection == "" {

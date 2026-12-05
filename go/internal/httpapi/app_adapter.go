@@ -98,7 +98,7 @@ func (a AppAdapter) Create(ctx context.Context, u *User, title string) (string, 
 		return "", e
 	}
 	id, e := a.Service.Create(ctx, actor, title)
-	return id.String(), e
+	return id.String(), appError(e)
 }
 func (a AppAdapter) Configure(ctx context.Context, u *User, id string, c Configuration, ver int64) error {
 	actor, e := a.actor(u)

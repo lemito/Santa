@@ -73,6 +73,24 @@ func TestSameOrigin(t *testing.T) {
 	}
 }
 
+func TestPreflightCSRF(t *testing.T) {
+	w := httptest.NewRecorder()
+	token := setPreflightCSRF(w, nil)
+	cookie := w.Result().Cookies()[0]
+	r := httptest.NewRequest(http.MethodPost, "/account/login", strings.NewReader("csrfToken="+token))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.AddCookie(cookie)
+	if !validPreflightCSRF(r) {
+		t.Fatal("matching preflight token rejected")
+	}
+	r = httptest.NewRequest(http.MethodPost, "/account/login", strings.NewReader("csrfToken=wrong"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.AddCookie(cookie)
+	if validPreflightCSRF(r) {
+		t.Fatal("wrong preflight token accepted")
+	}
+}
+
 func TestTemplatesLoad(t *testing.T) {
 	if _, err := LoadTemplates("../../templates"); err != nil {
 		t.Fatal(err)

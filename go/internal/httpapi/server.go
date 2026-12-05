@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -161,7 +162,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 429, "rate_limited")
 		return
 	}
-	if !sameOrigin(r) {
+	if !sameOrigin(r) && !validPreflightCSRF(r) {
 		writeError(w, 403, "csrf")
 		return
 	}
@@ -194,7 +195,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 429, "rate_limited")
 		return
 	}
-	if !sameOrigin(r) {
+	if !sameOrigin(r) && !validPreflightCSRF(r) {
 		writeError(w, 403, "csrf")
 		return
 	}
@@ -242,7 +243,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func clearSessionCookies(w http.ResponseWriter, secure bool) {
-	for _, name := range []string{"santa_go_session", "santa_go_csrf"} {
+	for _, name := range []string{"santa_go_session", "santa_go_csrf", preflightCSRFName} {
 		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, Expires: time.Unix(1, 0), HttpOnly: name == "santa_go_session", Secure: secure, SameSite: http.SameSiteStrictMode})
 	}
 }
@@ -579,6 +580,9 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	csrf := ""
+	if name == "login" || name == "register" {
+		csrf = setPreflightCSRF(w, s.Auth)
+	}
 	if s.Auth != nil {
 		if session, _ := s.Auth.Session(r); session != nil {
 			csrf = session.CSRF
@@ -623,6 +627,40 @@ func sameOrigin(r *http.Request) bool {
 	u, err := url.Parse(o)
 	return err == nil && u.Host == r.Host
 }
+
+const preflightCSRFName = "santa_go_preflight_csrf"
+
+func setPreflightCSRF(w http.ResponseWriter, authProvider Auth) string {
+	token := uuid.NewString()
+	secure := false
+	if provider, ok := authProvider.(interface{ SecureCookies() bool }); ok {
+		secure = provider.SecureCookies()
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     preflightCSRFName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   600,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
+	})
+	return token
+}
+
+func validPreflightCSRF(r *http.Request) bool {
+	token := r.FormValue("csrfToken")
+	if token == "" {
+		return false
+	}
+	for _, name := range []string{preflightCSRFName, "santa_go_csrf"} {
+		cookie, err := r.Cookie(name)
+		if err == nil && cookie.Value != "" && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(token)) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) allow(r *http.Request) bool {
 	if s.Rate == nil {
 		return true
