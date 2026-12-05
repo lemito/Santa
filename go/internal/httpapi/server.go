@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -37,7 +36,80 @@ func (s *Server) Handler() http.Handler {
 	if limit <= 0 {
 		limit = 1 << 20
 	}
-	return withBodyLimit(limit)(withRequestID(s.Logger, mux))
+	h := withRequestID(s.Logger, mux)
+	h = s.withRateLimit(h)
+	if s.MaxInFlight > 0 {
+		h = withInFlight(s.MaxInFlight, h)
+	}
+	return withBodyLimit(limit)(h)
+}
+
+func withInFlight(limit int, next http.Handler) http.Handler {
+	sem := make(chan struct{}, limit)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+			next.ServeHTTP(w, r)
+		default:
+			w.Header().Set("Retry-After", "1")
+			writeError(w, http.StatusTooManyRequests, "server_busy")
+		}
+	})
+}
+
+func (s *Server) withRateLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		class := routeClass(r)
+		if class == "" || s.Rate == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		policy := s.RatePolicy
+		if policy.Limit <= 0 {
+			policy = RatePolicy{Limit: 20, Window: time.Minute}
+		}
+		switch class {
+		case "public":
+			policy.Limit *= 15
+		case "read":
+			policy.Limit *= 6
+		case "write":
+			policy.Limit *= 3
+		case "draw":
+			policy.Limit = policy.Limit / 2
+			if policy.Limit < 2 {
+				policy.Limit = 2
+			}
+		}
+		decision := s.Rate.Allow(clientIP(r, s.TrustedProxies)+":"+class, policy, time.Now())
+		if !decision.Allowed {
+			seconds := int((decision.RetryAfter + time.Second - 1) / time.Second)
+			if seconds < 1 {
+				seconds = 1
+			}
+			w.Header().Set("Retry-After", fmt.Sprint(seconds))
+			writeError(w, http.StatusTooManyRequests, "rate_limited")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func routeClass(r *http.Request) string {
+	if r.URL.Path == "/health" || r.URL.Path == "/health/ready" || strings.HasPrefix(r.URL.Path, "/static/") {
+		return "public"
+	}
+	if r.URL.Path == "/account/login" || r.URL.Path == "/account/register" {
+		return "auth"
+	}
+	if strings.HasSuffix(r.URL.Path, "/publish") {
+		return "draw"
+	}
+	if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete {
+		return "write"
+	}
+	return "read"
 }
 func withBodyLimit(limit int64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -158,11 +230,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
-	if !s.allow(r) {
-		writeError(w, 429, "rate_limited")
-		return
-	}
-	if !sameOrigin(r) && !validPreflightCSRF(r) {
+	if !sameOrigin(r, s.PublicOrigin) && !validPreflightCSRF(r) {
 		writeError(w, 403, "csrf")
 		return
 	}
@@ -191,11 +259,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
-	if !s.allow(r) {
-		writeError(w, 429, "rate_limited")
-		return
-	}
-	if !sameOrigin(r) && !validPreflightCSRF(r) {
+	if !sameOrigin(r, s.PublicOrigin) && !validPreflightCSRF(r) {
 		writeError(w, 403, "csrf")
 		return
 	}
@@ -619,13 +683,16 @@ func (s *Server) requireCSRF(r *http.Request) error {
 	}
 	return s.Auth.ValidateCSRF(r)
 }
-func sameOrigin(r *http.Request) bool {
+func sameOrigin(r *http.Request, configured ...string) bool {
 	o := r.Header.Get("Origin")
-	if o == "" {
-		return true
-	}
 	u, err := url.Parse(o)
-	return err == nil && u.Host == r.Host
+	if err != nil || o == "" {
+		return false
+	}
+	if len(configured) > 0 && configured[0] != "" {
+		return o == configured[0]
+	}
+	return u.Host == r.Host && u.Scheme == r.URL.Scheme
 }
 
 const preflightCSRFName = "santa_go_preflight_csrf"
@@ -650,6 +717,9 @@ func setPreflightCSRF(w http.ResponseWriter, authProvider Auth) string {
 func validPreflightCSRF(r *http.Request) bool {
 	token := r.FormValue("csrfToken")
 	if token == "" {
+		token = r.FormValue("__RequestVerificationToken")
+	}
+	if token == "" {
 		return false
 	}
 	for _, name := range []string{preflightCSRFName, "santa_go_csrf"} {
@@ -661,16 +731,6 @@ func validPreflightCSRF(r *http.Request) bool {
 	return false
 }
 
-func (s *Server) allow(r *http.Request) bool {
-	if s.Rate == nil {
-		return true
-	}
-	key := r.RemoteAddr
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		key = host
-	}
-	return s.Rate.Allow(key)
-}
 func wantsJSON(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "application/json") || strings.HasPrefix(r.URL.Path, "/api/")
 }

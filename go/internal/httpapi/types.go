@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"html/template"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -80,43 +81,56 @@ type GameService interface {
 	MessageFromSanta(context.Context, *User, string) (Message, error)
 }
 type Server struct {
-	Auth      Auth
-	Games     GameService
-	Rate      *RateLimiter
-	Static    http.Handler
-	Templates *Templates
-	DrawGate  chan struct{}
-	BodyLimit int64
-	Ready     func(context.Context) bool
-	Logger    *zap.Logger
+	Auth           Auth
+	Games          GameService
+	Rate           *RateLimiter
+	Static         http.Handler
+	Templates      *Templates
+	DrawGate       chan struct{}
+	BodyLimit      int64
+	MaxInFlight    int
+	TrustedProxies []*net.IPNet
+	PublicOrigin   string
+	RatePolicy     RatePolicy
+	Ready          func(context.Context) bool
+	Logger         *zap.Logger
 }
 type RateLimiter struct {
-	mu     sync.Mutex
-	hits   map[string][]time.Time
-	limit  int
-	window time.Duration
+	mu   sync.Mutex
+	hits map[string][]time.Time
+}
+
+type RateDecision struct {
+	Allowed    bool
+	RetryAfter time.Duration
+}
+type RatePolicy struct {
+	Limit  int
+	Window time.Duration
 }
 
 const defaultRateLimiterMaxKeys = 10000
 
 func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
-	return &RateLimiter{hits: map[string][]time.Time{}, limit: limit, window: window}
+	return &RateLimiter{hits: map[string][]time.Time{}}
 }
-func (r *RateLimiter) Allow(key string) bool {
+func (r *RateLimiter) Allow(key string, policy RatePolicy, now time.Time) RateDecision {
 	if r == nil {
-		return true
+		return RateDecision{Allowed: true}
+	}
+	if key == "" || policy.Limit <= 0 || policy.Window <= 0 {
+		return RateDecision{}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	now := time.Now()
 	old := r.hits[key]
 	i := 0
-	for i < len(old) && now.Sub(old[i]) > r.window {
+	for i < len(old) && now.Sub(old[i]) >= policy.Window {
 		i++
 	}
 	old = old[i:]
-	if len(old) >= r.limit {
-		return false
+	if len(old) >= policy.Limit {
+		return RateDecision{RetryAfter: old[0].Add(policy.Window).Sub(now)}
 	}
 	if _, exists := r.hits[key]; !exists && len(r.hits) >= defaultRateLimiterMaxKeys {
 		var oldestKey string
@@ -135,7 +149,7 @@ func (r *RateLimiter) Allow(key string) bool {
 		}
 	}
 	r.hits[key] = append(old, now)
-	return true
+	return RateDecision{Allowed: true}
 }
 
 var ErrUnauthorized = errors.New("unauthorized")
@@ -143,6 +157,7 @@ var ErrForbidden = errors.New("forbidden")
 var ErrNotFound = errors.New("not found")
 var ErrConflict = errors.New("conflict")
 var ErrValidation = errors.New("validation")
+var ErrAuthUnavailable = errors.New("auth unavailable")
 
 func normalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
