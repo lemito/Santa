@@ -54,7 +54,10 @@ func (m Manager) Current(ctx context.Context, r *http.Request) (Session, error) 
 		return Session{}, e
 	}
 	raw, e := hex.DecodeString(c.Value)
-	if e != nil {
+	if e != nil || len(raw) != 32 || len(c.Value) != 64 {
+		if e == nil {
+			e = errors.New("invalid session token")
+		}
 		return Session{}, e
 	}
 	s, e := m.Store.GetSession(ctx, HashToken(raw))

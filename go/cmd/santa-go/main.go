@@ -93,9 +93,9 @@ func main() {
 	if _, err := os.Stat(staticDir); err != nil {
 		staticDir = "static"
 	}
-	srv := &httpapi.Server{Static: http.FileServer(http.Dir(staticDir)), Auth: httpapi.SQLAuth{Users: users, Sessions: sessions}, Games: httpapi.AppAdapter{Service: service}, Rate: httpapi.NewRateLimiter(cfg.RateLimit, cfg.RateWindow), Templates: templates, DrawGate: make(chan struct{}, cfg.DrawConcurrency), BodyLimit: int64(cfg.RequestLimit), Ready: func(c context.Context) bool { return db.PingContext(c) == nil }, Logger: logger}
+	srv := &httpapi.Server{Static: http.FileServer(http.Dir(staticDir)), Auth: httpapi.SQLAuth{Users: users, Sessions: sessions}, Games: httpapi.AppAdapter{Service: service}, Rate: httpapi.NewRateLimiter(cfg.RateLimit, cfg.RateWindow), RatePolicy: httpapi.RatePolicy{Limit: cfg.RateLimit, Window: cfg.RateWindow}, TrustedProxies: cfg.TrustedProxies, PublicOrigin: cfg.PublicOrigin, MaxInFlight: cfg.MaxInFlightRequests, Templates: templates, DrawGate: make(chan struct{}, cfg.DrawConcurrency), BodyLimit: int64(cfg.RequestLimit), Ready: func(c context.Context) bool { return db.PingContext(c) == nil }, Logger: logger}
 	logger.Info("santa_go_listening", zap.String("address", cfg.ListenAddr))
-	h := &http.Server{Addr: cfg.ListenAddr, Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	h := &http.Server{Addr: cfg.ListenAddr, Handler: srv.Handler(), ReadHeaderTimeout: cfg.ReadHeaderTimeout, ReadTimeout: cfg.ReadTimeout, WriteTimeout: cfg.WriteTimeout, IdleTimeout: cfg.IdleTimeout, MaxHeaderBytes: cfg.MaxHeaderBytes}
 	if err := appRuntime.Run(rootCtx, &httpServer{Server: h}, cfg.ShutdownTimeout); err != nil {
 		logger.Fatal("server_failed", zap.Error(err))
 	}
