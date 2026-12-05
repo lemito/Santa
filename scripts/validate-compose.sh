@@ -22,4 +22,24 @@ if ! awk '
   echo "santa-go service is missing healthcheck" >&2
   exit 1
 fi
+if grep -Eq "(^|[[:space:]])-?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:5080:5080" "$compose_file"; then
+  echo "santa-go must bind port 5080 to loopback, not all interfaces" >&2
+  exit 1
+fi
+if ! grep -q '127.0.0.1:5080:5080' "$compose_file"; then
+  echo "santa-go loopback port binding is required" >&2
+  exit 1
+fi
+if grep -Eq '^[[:space:]]*SANTA_GO_SECURE_COOKIES:[[:space:]]*"?false"?' "$compose_file" && ! grep -q 'ASPNETCORE_ENVIRONMENT: Development' "$compose_file"; then
+  echo "insecure cookies are allowed only in Development" >&2
+  exit 1
+fi
+if grep -Eq ':[0-9]+:5432([[:space:]]|$)' "$compose_file"; then
+  echo "database port must not be published" >&2
+  exit 1
+fi
+if grep -Eq 'POSTGRES_PASSWORD=[^$}]' "$compose_file"; then
+  echo "compose must not contain a literal database password" >&2
+  exit 1
+fi
 printf 'compose validation passed\n'
