@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/lemito/Santa/go/internal/auth"
@@ -38,13 +41,27 @@ func (a SQLAuth) Register(ctx context.Context, email, password, display string) 
 func (a SQLAuth) Login(ctx context.Context, email, password string) (*User, error) {
 	u, err := a.Users.ByEmail(ctx, email)
 	if err != nil {
-		return nil, ErrUnauthorized
+		if errors.Is(err, sql.ErrNoRows) {
+			_ = dummyPasswordCheck(password)
+			return nil, ErrUnauthorized
+		}
+		return nil, ErrAuthUnavailable
 	}
 	ok, err := a.Users.CheckPassword(ctx, u, password)
 	if err != nil || !ok {
 		return nil, ErrUnauthorized
 	}
 	return &User{ID: u.ID.String(), Email: u.Email, DisplayName: u.DisplayName}, nil
+}
+
+var dummyHash struct {
+	sync.Once
+	value string
+}
+
+func dummyPasswordCheck(password string) bool {
+	dummyHash.Do(func() { dummyHash.value, _ = auth.HashIdentityV3("santa-dummy-password") })
+	return auth.VerifyIdentityV3(dummyHash.value, password)
 }
 func (a SQLAuth) Logout(ctx context.Context, r *http.Request) error {
 	s, err := a.Sessions.Current(ctx, r)

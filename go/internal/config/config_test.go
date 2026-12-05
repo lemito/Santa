@@ -18,16 +18,18 @@ func TestLoadDefaults(t *testing.T) {
 			_ = os.Unsetenv(key)
 		}
 	}
+	t.Setenv("ASPNETCORE_ENVIRONMENT", "Testing")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ListenAddr != ":5080" || cfg.SessionTTL != 8*time.Hour || cfg.RequestLimit != 1<<20 || cfg.DrawConcurrency != 2 || cfg.RateLimit != 20 || cfg.RateWindow != time.Minute || cfg.ShutdownTimeout != 10*time.Second {
+	if cfg.ListenAddr != ":5080" || cfg.SessionTTL != 8*time.Hour || cfg.RequestLimit != 1<<20 || cfg.DrawConcurrency != 2 || cfg.RateLimit != 20 || cfg.RateWindow != time.Minute || cfg.ShutdownTimeout != 10*time.Second || cfg.MaxHeaderBytes != 16384 || cfg.MaxInFlightRequests != 256 {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 }
 
 func TestLoadOverridesAndRejectsInvalidValues(t *testing.T) {
+	t.Setenv("ASPNETCORE_ENVIRONMENT", "Testing")
 	t.Setenv("SANTA_GO_ADDR", "127.0.0.1:6000")
 	t.Setenv("SANTA_GO_SECURE_COOKIES", "true")
 	t.Setenv("SANTA_GO_SESSION_TTL", "2h")
@@ -43,15 +45,8 @@ func TestLoadOverridesAndRejectsInvalidValues(t *testing.T) {
 	if cfg.ListenAddr != "127.0.0.1:6000" || !cfg.SecureCookies || cfg.SessionTTL != 2*time.Hour || cfg.RequestLimit != 2048 || cfg.DrawConcurrency != 4 || cfg.RateLimit != 7 || cfg.RateWindow != 30*time.Second || cfg.ShutdownTimeout != 3*time.Second {
 		t.Fatalf("unexpected overrides: %+v", cfg)
 	}
-
-	for _, tc := range []struct {
-		name, key, value string
-	}{
-		{"bad duration", "SANTA_GO_SESSION_TTL", "nope"},
-		{"zero body", "SANTA_GO_REQUEST_LIMIT", "0"},
-		{"negative concurrency", "SANTA_GO_DRAW_CONCURRENCY", "-1"},
-		{"zero rate", "SANTA_GO_RATE_LIMIT", "0"},
-		{"zero window", "SANTA_GO_RATE_WINDOW", "0s"},
+	for _, tc := range []struct{ name, key, value string }{
+		{"bad duration", "SANTA_GO_SESSION_TTL", "nope"}, {"zero body", "SANTA_GO_REQUEST_LIMIT", "0"}, {"negative concurrency", "SANTA_GO_DRAW_CONCURRENCY", "-1"}, {"zero rate", "SANTA_GO_RATE_LIMIT", "0"}, {"zero window", "SANTA_GO_RATE_WINDOW", "0s"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(tc.key, tc.value)
@@ -59,5 +54,35 @@ func TestLoadOverridesAndRejectsInvalidValues(t *testing.T) {
 				t.Fatalf("Load() accepted %s=%q", tc.key, tc.value)
 			}
 		})
+	}
+}
+
+func TestProductionFailsClosed(t *testing.T) {
+	t.Setenv("ASPNETCORE_ENVIRONMENT", "Production")
+	t.Setenv("SANTA_GO_SECURE_COOKIES", "false")
+	t.Setenv("SANTA_GO_PUBLIC_ORIGIN", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("Production accepted insecure default")
+	}
+	t.Setenv("SANTA_GO_SECURE_COOKIES", "true")
+	if _, err := Load(); err == nil {
+		t.Fatal("Production accepted missing public origin")
+	}
+	t.Setenv("SANTA_GO_PUBLIC_ORIGIN", "https://santa.example")
+	t.Setenv("SANTA_GO_TRUSTED_PROXIES", "10.0.0.0/24,192.0.2.10")
+	cfg, err := Load()
+	if err != nil || len(cfg.TrustedProxies) != 2 {
+		t.Fatalf("production config: cfg=%+v err=%v", cfg, err)
+	}
+}
+
+func TestInvalidTrustedProxyAndOrigin(t *testing.T) {
+	t.Setenv("ASPNETCORE_ENVIRONMENT", "Testing")
+	for key, value := range map[string]string{"SANTA_GO_TRUSTED_PROXIES": "not-an-ip", "SANTA_GO_PUBLIC_ORIGIN": "https://example.com/path"} {
+		t.Setenv(key, value)
+		if _, err := Load(); err == nil {
+			t.Fatalf("accepted %s=%q", key, value)
+		}
+		t.Setenv(key, "")
 	}
 }
