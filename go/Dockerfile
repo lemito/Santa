@@ -15,13 +15,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 ca-c
     && groupadd --system santa \
     && useradd --system --gid santa --home-dir /app --no-create-home santa
 COPY --from=build /out/santa-go /usr/local/bin/santa-go
-COPY --from=build /src/build/libsanta_native.so /usr/local/lib/libsanta_native.so
+COPY --from=build /src/build/libsanta_native.so.1.0.0 /usr/local/lib/libsanta_native.so.1.0.0
+RUN ln -s libsanta_native.so.1.0.0 /usr/local/lib/libsanta_native.so.1 \
+    && ln -s libsanta_native.so.1 /usr/local/lib/libsanta_native.so
 COPY go/templates /app/templates
 COPY go/static /app/static
 COPY go/migrations /app/migrations
+COPY go/docker-entrypoint.sh /usr/local/bin/santa-entrypoint
+RUN chmod 0755 /usr/local/bin/santa-entrypoint
 ENV LD_LIBRARY_PATH=/usr/local/lib
 WORKDIR /app
 USER santa
 EXPOSE 5080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 CMD wget -q -O - http://127.0.0.1:5080/health/ready || exit 1
-ENTRYPOINT ["/usr/local/bin/santa-go"]
+ENTRYPOINT ["/usr/local/bin/santa-entrypoint"]
