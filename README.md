@@ -115,6 +115,15 @@ SANTA_TEST_URL=http://localhost:5080 python3 scripts/http-smoke.py
 Проверки включают C++ core, C ABI, отображение Guid, права доступа, гонки при
 публикации, повторные запросы и откат частичной записи.
 
+## Развёртывание Go-сервиса в Kubernetes
+
+Для Kubernetes используется Helm-чарт `deploy/helm/santa`. Он разворачивает
+только Go-сервис; .NET-приложение и корневой `Dockerfile` в этот путь не входят.
+Образ собирается из `go/Dockerfile`, который включает C++ core, Git submodule
+`third_party/yasl` и `libsanta_native.so`. Требуются внешний PostgreSQL,
+Ingress-контроллер и cert-manager с заранее созданным Issuer/ClusterIssuer.
+Инструкция оператора находится в `deploy/helm/santa/README.md`.
+
 ## Что где находится
 
 - `santa/` — основной сайт;
