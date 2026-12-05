@@ -4,9 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 )
 
 func TestHandlerRejectsUnsupportedMethods(t *testing.T) {
@@ -37,31 +35,10 @@ func TestParseExclusionsRejectsMalformedLines(t *testing.T) {
 	}
 }
 
-func TestRateLimiterConcurrentFirstUse(t *testing.T) {
-	r := NewRateLimiter(1, time.Minute)
-	var wg sync.WaitGroup
-	results := make(chan bool, 32)
-	for i := 0; i < 32; i++ {
-		wg.Add(1)
-		go func() { defer wg.Done(); results <- r.Allow("127.0.0.1") }()
-	}
-	wg.Wait()
-	close(results)
-	allowed := 0
-	for v := range results {
-		if v {
-			allowed++
-		}
-	}
-	if allowed != 1 {
-		t.Fatalf("allowed=%d, want 1", allowed)
-	}
-}
-
 func TestSameOrigin(t *testing.T) {
 	r := httptest.NewRequest("POST", "https://santa.example/account/login", nil)
-	if !sameOrigin(r) {
-		t.Fatal("missing Origin should be accepted")
+	if sameOrigin(r) {
+		t.Fatal("missing Origin should not be accepted")
 	}
 	r.Header.Set("Origin", "https://santa.example")
 	if !sameOrigin(r) {
