@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const executablePath = process.env.SANTA_CHROME_PATH || undefined;
+
 export default defineConfig({
   testDir: './tests',
   fullyParallel: true,
@@ -11,5 +13,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }]
+  projects: [{
+    name: 'chromium',
+    use: {
+      ...devices['Desktop Chrome'],
+      ...(executablePath ? { launchOptions: { executablePath } } : {})
+    }
+  }]
 });

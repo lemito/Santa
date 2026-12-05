@@ -64,7 +64,7 @@ if(!await evaluate(`document.activeElement.matches('.brand') && getComputedStyle
 for(let i=0;i<2;i++) {
     await navigate('/register');
     if(i===0)await reviewPage('register');
-    await form('/account/register',{email:emails[i],name:`Browser Guest ${i}`,password},'Новая игра');
+    await form('/account/register',{email:emails[i],displayName:`Browser Guest ${i}`,password},'Новая игра');
     if(i===0) { await reviewPage('empty-games'); await form('/account/logout',{},'Создать аккаунт'); await reviewPage('home'); }
 }
 await form('/actions/create',{title:'Browser game'},'Участники и исключения');
@@ -72,8 +72,9 @@ const gamePath=new URL(await evaluate('location.href')).pathname;
 const gameId=gamePath.split('/').at(-1);
 await reviewPage('draft');
 if(!await evaluate(`document.querySelector('form[action$="/publish"] button').disabled`))throw new Error('Draw must be disabled for empty roster');
-await form(`/actions/${gameId}/configure`,{emails:emails.join('\n'),exclusions:''},'Сохранено участников: 2');
-await form(`/actions/${gameId}/publish`,{},'Вы дарите подарок');
+await form(`/actions/${gameId}/configure`,{emails:emails.join('\n'),exclusions:''},'Участники и исключения');
+if(await evaluate(`document.querySelector('form[action$="/publish"] button').disabled`))throw new Error('Draw must be enabled after saving a valid roster');
+await form(`/actions/${gameId}/publish`,{},'Ваш подопечный');
 await reviewPage('recipient');
 let body=await evaluate('document.body.innerText');
 if(!body.includes(emails[0])||body.includes(emails[1]))throw new Error('Recipient privacy violation');
@@ -84,7 +85,7 @@ await writeFile('/tmp/santa-game-mobile.png',Buffer.from(shot.data,'base64'));
 await form('/account/logout',{},'Создать аккаунт');
 await navigate('/login');await reviewPage('login');
 await form('/account/login',{email:emails[0],password},'Новая игра');
-await navigate(gamePath);await until(()=>evaluate(`document.body.innerText.includes('Вы дарите подарок')`));
+await navigate(gamePath);await until(()=>evaluate(`document.body.innerText.includes('Ваш подопечный')`));
 body=await evaluate('document.body.innerText');
 if(!body.includes(emails[1])||body.includes(emails[0]))throw new Error('Second recipient privacy violation');
 await call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
