@@ -30,9 +30,9 @@ class Client:
         except urllib.error.HTTPError as e: return e.code,e.read().decode()
     def register(self,email,name):
         status,page=self.request('/register');assert status==200
-        match=re.search(r'name="__RequestVerificationToken" value="([^"]+)"',page)
+        match=re.search(r'name="(?:__RequestVerificationToken|csrfToken)" value="([^"]+)"',page)
         body={'email':email,'name':name,'displayName':name,'password':'Test-Gift-Password42!'}
-        if match:body['__RequestVerificationToken']=match[1]
+        if match:body['csrfToken']=match[1]
         status,page=self.request('/account/register',body,form=True)
         assert status==200 and 'Новая игра' in page,(status,page[:500])
 
@@ -66,7 +66,7 @@ assert a.request(path+'/my-message',{'message':'x'*5001},method='PUT')[0] in (40
 assert a.request(path+'/my-recipient-message',{'message':'not drawn'},method='PUT')[0]==409
 key=str(uuid.uuid4())
 status,data=owner.request(path+'/publish',{'version':2,'requestKey':key});assert status==200,(status,data)
-assert owner.request(path+'/publish',{'version':2,'requestKey':key})[0]==200
+status,data=owner.request(path+'/publish',{'version':2,'requestKey':key});assert status==200,(status,data)
 assert owner.request(path+'/publish',{'version':2,'requestKey':str(uuid.uuid4())})[0]==409
 assert owner.request(path+'/configuration',{'version':2,'emails':emails,'exclusions':[]},method='PUT')[0]==409
 recipients=[]
@@ -116,9 +116,9 @@ match=re.search(r'name="(__RequestVerificationToken|csrfToken)" value="([^"]+)"'
 assert match
 assert owner.request('/account/logout',{match[1]:match[2]},form=True)[0]==200
 assert owner.request('/api/games/')[0]==401
-status,page=owner.request('/login');match=re.search(r'name="__RequestVerificationToken" value="([^"]+)"',page)
+status,page=owner.request('/login');match=re.search(r'name="(?:__RequestVerificationToken|csrfToken)" value="([^"]+)"',page)
 body={'email':emails[0],'password':'Test-Gift-Password42!'}
-if match:body['__RequestVerificationToken']=match[1]
+if match:body['csrfToken']=match[1]
 status,page=owner.request('/account/login',body,form=True)
 assert status==200 and 'Новая игра' in page
 print('PASS: registration, CSRF, game flow, two-way anonymous messages, safe Markdown images, permissions, retries and close')
