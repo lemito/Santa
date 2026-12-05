@@ -37,13 +37,14 @@ type Snapshot struct {
 var ErrNotFound = app.ErrNotFound
 var ErrConflict = app.ErrConflict
 var ErrForbidden = app.ErrForbidden
+var ErrValidation = app.ErrValidation
 
 type Store struct{ DB *sql.DB }
 
 func (s *Store) CreateGame(ctx context.Context, owner uuid.UUID, title string) (uuid.UUID, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || len(title) > 150 {
-		return uuid.Nil, fmt.Errorf("invalid title")
+		return uuid.Nil, fmt.Errorf("%w: invalid title", ErrValidation)
 	}
 	id := uuid.New()
 	_, e := s.DB.ExecContext(ctx, `INSERT INTO "Games" ("Id","OwnerId","Title","State","Version") VALUES ($1,$2,$3,'Draft',1)`, id, owner, title)
@@ -75,7 +76,7 @@ func (s *Store) GetGame(ctx context.Context, actor, id uuid.UUID) (Game, error) 
 }
 func (s *Store) Configure(ctx context.Context, actor, id uuid.UUID, version int64, emails []string, pairs [][2]string) error {
 	if len(emails) < 2 {
-		return fmt.Errorf("invalid configuration")
+		return fmt.Errorf("%w: invalid configuration", ErrValidation)
 	}
 	tx, e := s.DB.BeginTx(ctx, nil)
 	if e != nil {
@@ -103,7 +104,7 @@ func (s *Store) Configure(ctx context.Context, actor, id uuid.UUID, version int6
 	for i, x := range emails {
 		norm[i] = auth.NormalizeEmail(x)
 		if norm[i] == "" || seen[norm[i]] {
-			return fmt.Errorf("invalid participants")
+			return fmt.Errorf("%w: invalid participants", ErrValidation)
 		}
 		seen[norm[i]] = true
 	}
@@ -126,7 +127,7 @@ func (s *Store) Configure(ctx context.Context, actor, id uuid.UUID, version int6
 		return e
 	}
 	if len(ids) != len(norm) {
-		return fmt.Errorf("unknown account")
+		return fmt.Errorf("%w: unknown account", ErrValidation)
 	}
 	if _, e = tx.ExecContext(ctx, `DELETE FROM "Exclusions" WHERE "GameId"=$1`, id); e != nil {
 		return e
@@ -143,7 +144,7 @@ func (s *Store) Configure(ctx context.Context, actor, id uuid.UUID, version int6
 		a, oka := ids[auth.NormalizeEmail(p[0])]
 		b, okb := ids[auth.NormalizeEmail(p[1])]
 		if !oka || !okb || a == b {
-			return fmt.Errorf("invalid exclusion")
+			return fmt.Errorf("%w: invalid exclusion", ErrValidation)
 		}
 		if a.String() > b.String() {
 			a, b = b, a
@@ -300,7 +301,7 @@ func (s *Store) MyMessage(ctx context.Context, actor, id uuid.UUID) (string, err
 func (s *Store) SetMessage(ctx context.Context, actor, id uuid.UUID, message string) error {
 	message = strings.TrimSpace(message)
 	if len([]rune(message)) > 5000 {
-		return fmt.Errorf("invalid message")
+		return fmt.Errorf("%w: invalid message", ErrValidation)
 	}
 	tx, e := s.DB.BeginTx(ctx, nil)
 	if e != nil {
@@ -336,7 +337,7 @@ func (s *Store) MyRecipientMessage(ctx context.Context, actor, id uuid.UUID) (st
 func (s *Store) SetRecipientMessage(ctx context.Context, actor, id uuid.UUID, message string) error {
 	message = strings.TrimSpace(message)
 	if len([]rune(message)) > 5000 {
-		return fmt.Errorf("invalid message")
+		return fmt.Errorf("%w: invalid message", ErrValidation)
 	}
 	tx, e := s.DB.BeginTx(ctx, nil)
 	if e != nil {

@@ -4,7 +4,7 @@
 {{if and .Game.Owner (eq .State "Draft")}}
 <div class="game-workspace">
   <section class="panel configuration-panel"><h2>Участники и исключения</h2><form method="post" action="/actions/{{.Game.ID}}/configure"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Game.Version}}"><label for="emails">Email участников</label><textarea id="emails" name="emails" rows="7" required>{{.Emails}}</textarea><p>По одному email в строке.</p><label for="exclusions">Кто не должен дарить друг другу</label><textarea id="exclusions" name="exclusions" rows="4">{{.Exclusions}}</textarea><p>Два email через запятую, по паре в строке.</p><button type="submit">Сохранить</button></form></section>
-  <section class="panel draw-panel"><h2>Жеребьёвка</h2><form method="post" action="/actions/{{.Game.ID}}/publish"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Game.Version}}"><input type="hidden" name="requestKey" value="{{.RequestKey}}"><button type="submit">Провести жеребьёвку</button></form></section>
+  <section class="panel draw-panel"><h2>Жеребьёвка</h2><form method="post" action="/actions/{{.Game.ID}}/publish"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Game.Version}}"><input type="hidden" name="requestKey" value="{{.RequestKey}}"><button type="submit"{{if eq (len .Configuration.Participants) 0}} disabled{{end}}>Провести жеребьёвку</button></form></section>
 </div>
 {{end}}
 
@@ -27,10 +27,10 @@
         <input class="message-toggle preview-toggle" type="radio" name="recipient-message-mode" id="recipient-preview" checked><label class="message-tab" for="recipient-preview">Просмотр</label>
         <input class="message-toggle editor-toggle" type="radio" name="recipient-message-mode" id="recipient-editor"><label class="message-tab" for="recipient-editor">Редактировать</label>
         <div class="message-view preview-view markdown-content">{{.MessageToRecipient.HTML}}</div>
-        <div class="message-view editor-view"><form method="post" action="/actions/{{.Game.ID}}/recipient-message"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><label for="recipient-message">Сообщение</label><textarea id="recipient-message" name="message" rows="7" maxlength="5000">{{.MessageToRecipient.Markdown}}</textarea><p>Markdown · до 5000 символов · изображения по ссылке</p><button type="submit">Сохранить</button></form></div>
+        <div class="message-view editor-view"><form method="post" action="/actions/{{.Game.ID}}/recipient-message"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><label for="recipient-message">Сообщение</label><textarea id="recipient-message" name="message" rows="7" maxlength="5000">{{.MessageToRecipient.Markdown}}</textarea><p>Markdown · до 5000 символов · внешние изображения блокируются</p><button type="submit">Сохранить</button></form></div>
       </div>
       {{else}}
-      <form method="post" action="/actions/{{.Game.ID}}/recipient-message"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><label for="recipient-message">Сообщение</label><textarea id="recipient-message" name="message" rows="7" maxlength="5000"></textarea><p>Markdown · до 5000 символов · изображения по ссылке</p><button type="submit">Сохранить</button></form>
+      <form method="post" action="/actions/{{.Game.ID}}/recipient-message"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><label for="recipient-message">Сообщение</label><textarea id="recipient-message" name="message" rows="7" maxlength="5000"></textarea><p>Markdown · до 5000 символов · внешние изображения блокируются</p><button type="submit">Сохранить</button></form>
       {{end}}
     </section>
     {{end}}
@@ -49,10 +49,10 @@
         <input class="message-toggle preview-toggle" type="radio" name="santa-message-mode" id="santa-preview" checked><label class="message-tab" for="santa-preview">Просмотр</label>
         <input class="message-toggle editor-toggle" type="radio" name="santa-message-mode" id="santa-editor"><label class="message-tab" for="santa-editor">Редактировать</label>
         <div class="message-view preview-view markdown-content">{{.MessageToSanta.HTML}}</div>
-        <div class="message-view editor-view"><form method="post" action="/actions/{{.Game.ID}}/message"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><label for="santa-message">Сообщение</label><textarea id="santa-message" name="message" rows="7" maxlength="5000">{{.MessageToSanta.Markdown}}</textarea><p>Markdown · до 5000 символов · изображения по ссылке</p><button type="submit">Сохранить</button></form></div>
+        <div class="message-view editor-view"><form method="post" action="/actions/{{.Game.ID}}/message"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><label for="santa-message">Сообщение</label><textarea id="santa-message" name="message" rows="7" maxlength="5000">{{.MessageToSanta.Markdown}}</textarea><p>Markdown · до 5000 символов · внешние изображения блокируются</p><button type="submit">Сохранить</button></form></div>
       </div>
       {{else}}
-      <form method="post" action="/actions/{{.Game.ID}}/message"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><label for="santa-message">Сообщение</label><textarea id="santa-message" name="message" rows="7" maxlength="5000"></textarea><p>Markdown · до 5000 символов · изображения по ссылке</p><button type="submit">Сохранить</button></form>
+      <form method="post" action="/actions/{{.Game.ID}}/message"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><label for="santa-message">Сообщение</label><textarea id="santa-message" name="message" rows="7" maxlength="5000"></textarea><p>Markdown · до 5000 символов · внешние изображения блокируются</p><button type="submit">Сохранить</button></form>
       {{end}}
     </section>
     {{end}}

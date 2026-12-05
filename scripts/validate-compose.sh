@@ -2,8 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 compose_file="compose.yaml"
-if grep -Eq 'DATABASE_URL:.*\*\*\*' "$compose_file"; then
-  echo "DATABASE_URL contains a placeholder password" >&2
+database_url=$(awk '
+  /^[[:space:]]+DATABASE_URL:/ {
+    sub(/^[[:space:]]+DATABASE_URL:[[:space:]]*/, "")
+    print
+    exit
+  }
+' "$compose_file")
+if [[ "$database_url" != 'postgres://santa:${POSTGRES_PASSWORD}@db:5432/santa' ]]; then
+  echo "DATABASE_URL must use the POSTGRES_PASSWORD interpolation" >&2
   exit 1
 fi
 if ! awk '

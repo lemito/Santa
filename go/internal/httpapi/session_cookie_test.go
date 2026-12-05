@@ -10,8 +10,8 @@ func TestClearSessionCookies(t *testing.T) {
 	w := httptest.NewRecorder()
 	clearSessionCookies(w, true)
 	cookies := w.Result().Cookies()
-	if len(cookies) != 2 {
-		t.Fatalf("got %d cookies, want 2", len(cookies))
+	if len(cookies) != 3 {
+		t.Fatalf("got %d cookies, want 3", len(cookies))
 	}
 	for _, cookie := range cookies {
 		if cookie.MaxAge != -1 || cookie.Value != "" || cookie.Path != "/" || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {

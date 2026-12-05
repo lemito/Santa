@@ -59,7 +59,7 @@ for i,c in enumerate(clients[:3]):
     status,data=c.request(path+'/my-message',{'message':markdown},method='PUT');assert status==204,(status,data)
     status,data=c.request(path+'/my-message');assert status==200,(status,data)
     value=json.loads(data);assert value['markdown']==markdown and '<strong>'+marker+'</strong>' in value['html']
-    assert '<img' in value['html'].lower() and f'https://example.test/{marker}.png' in value['html']
+    assert '<img' not in value['html'].lower() and f'https://example.test/{marker}.png' not in value['html']
     assert '<script' not in value['html'].lower() and 'javascript:' not in value['html'].lower() and 'data:' not in value['html'].lower()
 assert outsider.request(path+'/my-message',{'message':'no access'},method='PUT')[0]==403
 assert a.request(path+'/my-message',{'message':'x'*5001},method='PUT')[0] in (400,422)
@@ -95,7 +95,7 @@ assert set(recipients)==set(emails[:3])
 for i,c in enumerate(clients[:3]):
     status,data=c.request(path+'/message-from-santa');assert status==200,(status,data)
     incoming=json.loads(data);marker=from_santa[emails[i]]
-    assert '<strong>'+marker+'</strong>' in incoming['html'] and f'https://example.test/{marker}.png' in incoming['html']
+    assert '<strong>'+marker+'</strong>' in incoming['html'] and f'https://example.test/{marker}.png' not in incoming['html']
     assert 'javascript:' not in incoming['html'].lower()
     status,page=c.request('/games/'+game)
     assert status==200 and 'От вашего Санты' in page and marker in page
