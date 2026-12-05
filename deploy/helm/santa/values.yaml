@@ -1,0 +1,92 @@
+replicaCount: 2
+
+image:
+  repository: registry.example.invalid/santa-go
+  tag: dev
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+database:
+  existingSecret: santa-database
+  urlKey: database-url
+
+config:
+  trustedProxies: []
+  requestLimit: 1048576
+  maxHeaderBytes: 16384
+  maxInFlightRequests: 256
+  drawConcurrency: 2
+  rateLimit: 20
+  rateWindow: 1m
+  shutdownTimeout: 15s
+  readHeaderTimeout: 5s
+  readTimeout: 30s
+  writeTimeout: 30s
+  idleTimeout: 60s
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 5080
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
+  hosts:
+    - host: santa.example.invalid
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: santa-tls
+      hosts:
+        - santa.example.invalid
+
+certManager:
+  enabled: true
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  secretName: santa-tls
+
+podAnnotations: {}
+podLabels: {}
+
+resources: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+
+migration:
+  enabled: true
+  backoffLimit: 4
+  activeDeadlineSeconds: 600
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

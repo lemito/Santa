@@ -1,0 +1,9 @@
+Santa has been rendered for host:
+  https://{{ include "santa.firstHost" . }}
+
+Verify the release and TLS resources:
+  helm status {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+  kubectl get ingress,certificate,pods --namespace {{ .Release.Namespace }}
+
+The chart references an existing PostgreSQL Secret and an external cert-manager issuer.
+It does not provision PostgreSQL, DNS, the Ingress controller, or cert-manager.
