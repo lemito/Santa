@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"github.com/google/uuid"
 	"time"
 )
@@ -38,9 +37,12 @@ func (s UserStore) ByEmail(ctx context.Context, email string) (User, error) {
 	e := s.DB.QueryRowContext(ctx, `SELECT "Id","Email","NormalizedEmail","UserName","NormalizedUserName","PasswordHash","DisplayName","AccessFailedCount","LockoutEnd","LockoutEnabled" FROM "AspNetUsers" WHERE "NormalizedEmail"=$1`, NormalizeEmail(email)).Scan(&u.ID, &u.Email, &u.NormalizedEmail, &u.UserName, &u.NormalizedUserName, &u.PasswordHash, &u.DisplayName, &u.AccessFailedCount, &u.LockoutEnd, &u.LockoutEnabled)
 	return u, e
 }
+
+var ErrLockedOut = errors.New("locked out")
+
 func (s UserStore) CheckPassword(ctx context.Context, u User, password string) (bool, error) {
-	if u.LockoutEnabled && u.LockoutEnd != nil && u.LockoutEnd.After(time.Now()) {
-		return false, fmt.Errorf("locked out")
+	if u.LockoutEnabled && u.LockoutEnd != nil && u.LockoutEnd.After(time.Now().UTC()) {
+		return false, ErrLockedOut
 	}
 	if VerifyIdentityV3(u.PasswordHash, password) {
 		_, e := s.DB.ExecContext(ctx, `UPDATE "AspNetUsers" SET "AccessFailedCount"=0,"LockoutEnd"=NULL WHERE "Id"=$1`, u.ID)

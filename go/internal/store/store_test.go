@@ -6,7 +6,9 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -58,7 +60,7 @@ func TestPostgresConstraintsAndLifecycle(t *testing.T) {
 	owner, receiver := uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{owner, receiver} {
 		email := id.String() + "@example.test"
-		if _, err := db.ExecContext(ctx, `INSERT INTO "AspNetUsers" ("Id","Email","NormalizedEmail","DisplayName") VALUES ($1,$2,$3,$4)`, id, email, strings.ToUpper(email), id.String()); err != nil {
+		if _, err := db.ExecContext(ctx, `INSERT INTO "AspNetUsers" ("Id","Email","NormalizedEmail","DisplayName","EmailConfirmed","PhoneNumberConfirmed","TwoFactorEnabled","LockoutEnabled","AccessFailedCount") VALUES ($1,$2,$3,$4,false,false,false,true,0)`, id, email, strings.ToUpper(email), id.String()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -80,5 +82,32 @@ func TestPostgresConstraintsAndLifecycle(t *testing.T) {
 	}
 	if _, err := s.Capture(ctx, owner, game, 2, uuid.New()); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second request error=%v, want conflict", err)
+	}
+	firstRelease, err := s.AcquirePublishLock(ctx, game)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	var once sync.Once
+	go func() {
+		close(started)
+		secondRelease, lockErr := s.AcquirePublishLock(ctx, game)
+		if lockErr == nil {
+			secondRelease()
+		}
+		once.Do(func() { close(finished) })
+	}()
+	<-started
+	select {
+	case <-finished:
+		t.Fatal("distributed publish lock did not block the second holder")
+	case <-time.After(20 * time.Millisecond):
+	}
+	firstRelease()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("distributed publish lock did not release")
 	}
 }

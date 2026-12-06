@@ -125,6 +125,8 @@ int main() {
     yasl::mem::ScopedDefault fail_allocations(yasl::mem::null_resource());
     CHECK(santa_draw(4, nullptr, 0, kAbiBudget, out, 4) == SANTA_RESOURCE_LIMIT_EXCEEDED);
     CHECK(out[0] == 99);
+    SantaPair allocation_pair{0, 1};
+    CHECK(santa_draw(4, &allocation_pair, 1, kAbiBudget, out, 4) == SANTA_RESOURCE_LIMIT_EXCEEDED);
   }
   CHECK(santa_draw(4, nullptr, 0, kAbiBudget, out, 4) == SANTA_SUCCESS);
   for (uint32 n : {10u, 100u, 1000u}) {

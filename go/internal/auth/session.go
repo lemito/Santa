@@ -21,12 +21,18 @@ type SessionStore interface {
 	CreateSession(context.Context, Session) error
 	GetSession(context.Context, string) (Session, error)
 	DeleteSession(context.Context, string) error
+	DeleteUserSessions(context.Context, uuid.UUID) error
 }
 type Manager struct {
 	Store  SessionStore
 	TTL    time.Duration
 	Secure bool
 }
+
+var (
+	ErrSessionExpired = errors.New("session expired")
+	ErrInvalidSession = errors.New("invalid session")
+)
 
 func (m Manager) New(ctx context.Context, user uuid.UUID) (Session, string, string, error) {
 	tok := make([]byte, 32)
@@ -55,14 +61,14 @@ func (m Manager) Current(ctx context.Context, r *http.Request) (Session, error) 
 	}
 	raw, e := hex.DecodeString(c.Value)
 	if e != nil || len(raw) != 32 || len(c.Value) != 64 {
-		if e == nil {
-			e = errors.New("invalid session token")
-		}
-		return Session{}, e
+		return Session{}, ErrInvalidSession
 	}
 	s, e := m.Store.GetSession(ctx, HashToken(raw))
-	if e != nil || s.ExpiresAt.Before(time.Now()) {
-		return Session{}, errors.New("session expired")
+	if e != nil {
+		return Session{}, e
+	}
+	if s.ExpiresAt.Before(time.Now().UTC()) {
+		return Session{}, ErrSessionExpired
 	}
 	return s, nil
 }

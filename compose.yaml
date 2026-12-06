@@ -34,19 +34,5 @@ services:
     depends_on:
       db:
         condition: service_healthy
-  santa:
-    profiles: [dotnet]
-    build: .
-    environment:
-      ConnectionStrings__Santa: Host=db;Database=santa;Username=santa;Password=${POSTGRES_PASSWORD}
-      ASPNETCORE_ENVIRONMENT: Development
-    ports:
-      - '127.0.0.1:5080:8080'
-    volumes:
-      - keys:/var/lib/santa/keys
-    depends_on:
-      db:
-        condition: service_healthy
 volumes:
   postgres:
-  keys:

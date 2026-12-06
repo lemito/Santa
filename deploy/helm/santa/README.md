@@ -1,6 +1,6 @@
 # Santa Helm chart
 
-This chart deploys the Go Santa service from `go/Dockerfile`. That Dockerfile builds the C++ assignment core through CMake, consumes the `third_party/yasl` Git submodule, and packages `libsanta_native.so` in the same runtime image. The .NET application and root `Dockerfile` are not part of this deployment.
+This chart deploys the Go Santa service from `go/Dockerfile`. That Dockerfile builds the C++ assignment core through CMake, consumes the `third_party/yasl` Git submodule, and packages `libsanta_native.so`.
 
 The repository includes `deploy/install.sh`, an end-to-end cluster installation script. It installs the cluster-wide Traefik Ingress controller and cert-manager, then installs this chart with a `ClusterIssuer`, Ingress, and automatic Let’s Encrypt TLS certificate.
 

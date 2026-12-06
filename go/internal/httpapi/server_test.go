@@ -52,9 +52,10 @@ func TestSameOrigin(t *testing.T) {
 
 func TestPreflightCSRF(t *testing.T) {
 	w := httptest.NewRecorder()
-	token := setPreflightCSRF(w, nil)
+	r := httptest.NewRequest(http.MethodGet, "/register", nil)
+	token := setPreflightCSRF(w, r, nil)
 	cookie := w.Result().Cookies()[0]
-	r := httptest.NewRequest(http.MethodPost, "/account/login", strings.NewReader("csrfToken="+token))
+	r = httptest.NewRequest(http.MethodPost, "/account/login", strings.NewReader("csrfToken="+token))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.AddCookie(cookie)
 	if !validPreflightCSRF(r) {
@@ -65,6 +66,21 @@ func TestPreflightCSRF(t *testing.T) {
 	r.AddCookie(cookie)
 	if validPreflightCSRF(r) {
 		t.Fatal("wrong preflight token accepted")
+	}
+}
+
+func TestPreflightCSRFReusesCookieAcrossPages(t *testing.T) {
+	first := httptest.NewRecorder()
+	firstRequest := httptest.NewRequest(http.MethodGet, "/register", nil)
+	firstToken := setPreflightCSRF(first, firstRequest, nil)
+	cookie := first.Result().Cookies()[0]
+
+	second := httptest.NewRecorder()
+	secondRequest := httptest.NewRequest(http.MethodGet, "/login", nil)
+	secondRequest.AddCookie(cookie)
+	secondToken := setPreflightCSRF(second, secondRequest, nil)
+	if secondToken != firstToken {
+		t.Fatalf("preflight token rotated across pages: first=%q second=%q", firstToken, secondToken)
 	}
 }
 

@@ -81,7 +81,7 @@ func main() {
 		}
 	}()
 	appStore := store.AppStore{Store: sqlStore}
-	service := app.Service{Store: appStore, Engine: engine.Native{Budget: engine.DefaultBudget(), Logger: logger}, Logger: logger}
+	service := app.Service{Store: appStore, Engine: engine.Native{Budget: engine.DefaultBudget(), Logger: logger}, Logger: logger, Coordinator: &app.PublishCoordinator{}}
 	users := auth.UserStore{DB: db}
 	sessions := auth.Manager{Store: auth.SQLSessionStore{DB: db}, TTL: cfg.SessionTTL, Secure: cfg.SecureCookies}
 	templates, templateErr := httpapi.LoadTemplates(filepath.Join("go", "templates"))

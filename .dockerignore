@@ -4,5 +4,4 @@ build*
 **/bin
 **/obj
 .env
-web
 artifacts

@@ -23,6 +23,10 @@ func (s SQLSessionStore) DeleteSession(ctx context.Context, h string) error {
 	_, e := s.DB.ExecContext(ctx, `DELETE FROM "SantaGoSessions" WHERE "TokenHash"=$1`, h)
 	return e
 }
+func (s SQLSessionStore) DeleteUserSessions(ctx context.Context, userID uuid.UUID) error {
+	_, e := s.DB.ExecContext(ctx, `DELETE FROM "SantaGoSessions" WHERE "UserId"=$1`, userID)
+	return e
+}
 
 var ErrInvalidUser = errors.New("invalid user")
 

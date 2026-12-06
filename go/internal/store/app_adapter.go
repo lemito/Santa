@@ -11,6 +11,10 @@ import (
 // AppStore adapts the SQL store to the application port.
 type AppStore struct{ *Store }
 
+func (a AppStore) AcquirePublishLock(ctx context.Context, gameID uuid.UUID) (func(), error) {
+	return a.Store.AcquirePublishLock(ctx, gameID)
+}
+
 func (a AppStore) Create(ctx context.Context, actor uuid.UUID, title string) (uuid.UUID, error) {
 	return a.CreateGame(ctx, actor, title)
 }

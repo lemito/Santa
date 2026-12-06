@@ -9,6 +9,7 @@ import (
 	"github.com/lemito/Santa/go/internal/app"
 	"github.com/lemito/Santa/go/internal/auth"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -40,6 +41,29 @@ var ErrForbidden = app.ErrForbidden
 var ErrValidation = app.ErrValidation
 
 type Store struct{ DB *sql.DB }
+
+// AcquirePublishLock holds a PostgreSQL session advisory lock on one game.
+// The dedicated connection remains pinned until the returned release function
+// runs, so the lock covers capture, engine execution, and commit across replicas.
+func (s *Store) AcquirePublishLock(ctx context.Context, gameID uuid.UUID) (func(), error) {
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, gameID.String()); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _ = conn.ExecContext(unlockCtx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, gameID.String())
+			_ = conn.Close()
+		})
+	}, nil
+}
 
 func (s *Store) CreateGame(ctx context.Context, owner uuid.UUID, title string) (uuid.UUID, error) {
 	title = strings.TrimSpace(title)

@@ -14,8 +14,8 @@ if [[ ! -f "$chart_dir/Chart.yaml" ]]; then
   echo "Helm chart not found: $chart_dir" >&2
   exit 1
 fi
-if [[ ! -f go/Dockerfile ]] || grep -q '^FROM mcr.microsoft.com/dotnet' go/Dockerfile; then
-  echo "Go Helm deployment must use go/Dockerfile, not the .NET Dockerfile" >&2
+if [[ ! -f go/Dockerfile ]]; then
+  echo "Go Dockerfile not found" >&2
   exit 1
 fi
 

@@ -12,11 +12,6 @@ rm -rf "$native_prefix"
 cmake --install build --prefix "$native_prefix"
 
 if command -v go >/dev/null 2>&1; then
-  (cd go && PKG_CONFIG_PATH="$native_prefix/lib/pkgconfig" LD_LIBRARY_PATH="$native_prefix/lib" "$go_cmd" test ./...)
-  (cd go && PKG_CONFIG_PATH="$native_prefix/lib/pkgconfig" LD_LIBRARY_PATH="$native_prefix/lib" "$go_cmd" test -race ./...)
-fi
-
-if command -v dotnet >/dev/null 2>&1; then
-  dotnet restore santa/santa.csproj --locked-mode
-  dotnet build santa --no-restore
+  (cd go && env -u SANTA_TEST_DB PKG_CONFIG_PATH="$native_prefix/lib/pkgconfig" LD_LIBRARY_PATH="$native_prefix/lib" "$go_cmd" test ./...)
+  (cd go && env -u SANTA_TEST_DB PKG_CONFIG_PATH="$native_prefix/lib/pkgconfig" LD_LIBRARY_PATH="$native_prefix/lib" "$go_cmd" test -race ./...)
 fi

@@ -82,10 +82,15 @@ type Store interface {
 	MessageFromSanta(context.Context, uuid.UUID, uuid.UUID) (MessageView, error)
 }
 
+type PublishLocker interface {
+	AcquirePublishLock(context.Context, uuid.UUID) (func(), error)
+}
+
 type Service struct {
-	Store  Store
-	Engine engine.Engine
-	Logger *zap.Logger
+	Store       Store
+	Engine      engine.Engine
+	Logger      *zap.Logger
+	Coordinator *PublishCoordinator
 }
 
 func (s Service) Create(ctx context.Context, actor uuid.UUID, title string) (uuid.UUID, error) {
@@ -155,6 +160,26 @@ func (s Service) Publish(ctx context.Context, actor, id uuid.UUID, request Publi
 			zap.String("actor_id", actor.String()),
 			zap.String("game_id", id.String()),
 			zap.Int64("configuration_version", request.Version))
+	}
+	var release func()
+	if s.Coordinator != nil {
+		var acquireErr error
+		release, acquireErr = s.Coordinator.Acquire(ctx, id)
+		if acquireErr != nil {
+			finish("cancelled", acquireErr)
+			return acquireErr
+		}
+		defer release()
+	}
+	var distributedRelease func()
+	if locker, ok := s.Store.(PublishLocker); ok {
+		var lockErr error
+		distributedRelease, lockErr = locker.AcquirePublishLock(ctx, id)
+		if lockErr != nil {
+			finish("lock_failed", lockErr)
+			return lockErr
+		}
+		defer distributedRelease()
 	}
 	snapshot, err := s.Store.Capture(ctx, actor, id, request)
 	if err != nil || snapshot == nil {

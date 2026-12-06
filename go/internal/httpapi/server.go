@@ -242,11 +242,24 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u, err := s.Auth.Login(r.Context(), email, pw); err == nil {
-		if starter, ok := s.Auth.(interface {
+		if rotator, ok := s.Auth.(interface {
+			RotateSession(context.Context, http.ResponseWriter, *http.Request, *User) error
+		}); ok {
+			if sessionErr := rotator.RotateSession(r.Context(), w, r, u); sessionErr != nil {
+				writeError(w, http.StatusInternalServerError, "session_failed")
+				return
+			}
+		} else if starter, ok := s.Auth.(interface {
 			StartSession(context.Context, http.ResponseWriter, *User) error
 		}); ok {
-			_ = starter.StartSession(r.Context(), w, u)
+			if sessionErr := starter.StartSession(r.Context(), w, u); sessionErr != nil {
+				writeError(w, http.StatusInternalServerError, "session_failed")
+				return
+			}
 		}
+	} else {
+		writeError(w, http.StatusInternalServerError, "session_failed")
+		return
 	}
 	if wantsJSON(r) {
 		writeJSON(w, 201, map[string]string{"status": "registered"})
@@ -268,7 +281,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, statusFor(err), err.Error())
 		return
 	}
-	if starter, ok := s.Auth.(interface {
+	if rotator, ok := s.Auth.(interface {
+		RotateSession(context.Context, http.ResponseWriter, *http.Request, *User) error
+	}); ok {
+		if err := rotator.RotateSession(r.Context(), w, r, u); err != nil {
+			writeError(w, 500, "session_failed")
+			return
+		}
+	} else if starter, ok := s.Auth.(interface {
 		StartSession(context.Context, http.ResponseWriter, *User) error
 	}); ok {
 		if err := starter.StartSession(r.Context(), w, u); err != nil {
@@ -313,8 +333,12 @@ func clearSessionCookies(w http.ResponseWriter, secure bool) {
 }
 func (s *Server) publish(ctx context.Context, u *User, id string, in PublishRequest) error {
 	if s.DrawGate != nil {
-		s.DrawGate <- struct{}{}
-		defer func() { <-s.DrawGate }()
+		select {
+		case s.DrawGate <- struct{}{}:
+			defer func() { <-s.DrawGate }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	return s.Games.Publish(ctx, u, id, in)
 }
@@ -645,7 +669,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 	csrf := ""
 	if name == "login" || name == "register" {
-		csrf = setPreflightCSRF(w, s.Auth)
+		csrf = setPreflightCSRF(w, r, s.Auth)
 	}
 	if s.Auth != nil {
 		if session, _ := s.Auth.Session(r); session != nil {
@@ -697,8 +721,14 @@ func sameOrigin(r *http.Request, configured ...string) bool {
 
 const preflightCSRFName = "santa_go_preflight_csrf"
 
-func setPreflightCSRF(w http.ResponseWriter, authProvider Auth) string {
-	token := uuid.NewString()
+func setPreflightCSRF(w http.ResponseWriter, r *http.Request, authProvider Auth) string {
+	token := ""
+	if cookie, err := r.Cookie(preflightCSRFName); err == nil {
+		token = cookie.Value
+	}
+	if token == "" {
+		token = uuid.NewString()
+	}
 	secure := false
 	if provider, ok := authProvider.(interface{ SecureCookies() bool }); ok {
 		secure = provider.SecureCookies()

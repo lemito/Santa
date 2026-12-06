@@ -1,10 +1,10 @@
 # Тайный Санта
 
-Небольшой самостоятельный сайт для жеребьёвки Тайного Санты.
+Самостоятельный Go-сервис для жеребьёвки Тайного Санты.
 
-Основное приложение находится в `santa/`: ASP.NET Core, Blazor и PostgreSQL.
 Жеребьёвка выполняется нативным C++20 модулем через C ABI. YASL подключается
-как Git submodule в `third_party/yasl`.
+как Git submodule в `third_party/yasl`. SQL-схема и миграции находятся в
+`go/migrations/`.
 
 Правила простые:
 
@@ -22,9 +22,7 @@ git submodule update --init third_party/yasl
 cp .env.example .env
 # Задайте в .env случайное значение POSTGRES_PASSWORD.
 docker compose build
-docker compose up -d db
-docker compose run --rm santa --migrate
-docker compose up -d santa
+docker compose up -d
 ```
 
 Сайт будет доступен по адресу <http://localhost:5080>.
@@ -47,22 +45,18 @@ docker compose up -d santa
 
 ## Сборка без Docker
 
-Нужны Linux, C++20 compiler, CMake 3.20 или новее, .NET SDK 10 и PostgreSQL.
+Нужны Linux, C++20 compiler, CMake 3.20+, Go 1.23+ и PostgreSQL.
 
 ```bash
 git submodule update --init third_party/yasl
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j 2
 ctest --test-dir build --output-on-failure
-dotnet restore santa/santa.csproj --locked-mode
-export ConnectionStrings__Santa='Host=localhost;Database=santa;Username=santa;Password=YOUR_PASSWORD'
-dotnet run --project santa -- --migrate
-ASPNETCORE_ENVIRONMENT=Development dotnet run \
-  --project santa --no-launch-profile --urls http://localhost:5080
+cmake --install build --prefix build-native-prefix
+(cd go && PKG_CONFIG_PATH=../build-native-prefix/lib/pkgconfig LD_LIBRARY_PATH=../build-native-prefix/lib go test ./...)
 ```
 
-Сначала собирается `build/libsanta_native.so`, затем .NET-проект копирует его в
-серверную сборку и в publish.
+После сборки native-библиотека доступна Go через pkg-config и LD_LIBRARY_PATH.
 
 ## Go library
 
@@ -102,7 +96,7 @@ snapshot-local indices, so it cannot log external participant identities.
 Для полного локального прогона нужна отдельная тестовая база PostgreSQL:
 
 ```bash
-export SANTA_TEST_DB='Host=localhost;Database=santa_test;Username=santa;Password=YOUR_PASSWORD'
+export SANTA_GO_TEST_DB='postgres://santa:YOUR_PASSWORD@localhost:5432/santa_test'
 bash scripts/check.sh
 ```
 
@@ -115,12 +109,15 @@ SANTA_TEST_URL=http://localhost:5080 python3 scripts/http-smoke.py
 Проверки включают C++ core, C ABI, отображение Guid, права доступа, гонки при
 публикации, повторные запросы и откат частичной записи.
 
+Публикация одной игры защищена PostgreSQL session advisory lock, поэтому
+одновременные запросы из разных replica не выполняют одну и ту же жеребьёвку
+параллельно. Дополнительная уникальность `Draws.GameId` защищает commit.
+
 ## Развёртывание Go-сервиса в Kubernetes
 
-Для Kubernetes используется Helm-чарт `deploy/helm/santa`. Он разворачивает
-только Go-сервис; .NET-приложение и корневой `Dockerfile` в этот путь не входят.
+Для Kubernetes используется Helm-чарт `deploy/helm/santa`.
 Образ собирается из `go/Dockerfile`, который включает C++ core, Git submodule
-`third_party/yasl` и `libsanta_native.so`. Требуются внешний PostgreSQL,
+third_party/yasl и `libsanta_native.so`. Требуются внешний PostgreSQL,
 Ingress-контроллер и cert-manager с заранее созданным Issuer/ClusterIssuer.
 Инструкция оператора находится в `deploy/helm/santa/README.md`.
 
@@ -130,6 +127,4 @@ Ingress-контроллер и cert-manager с заранее созданны�
 - `core/` — C++ engine и C ABI;
 - `third_party/yasl/` — исходник YASL;
 - `scripts/` — smoke-проверки;
-- `tests/` — интеграционный harness;
-- `go/` — сохранённая параллельная реализация сервера;
-- `web/` — второй шаблон, сохранённый для справки.
+- `go/` — HTTP-сервис и библиотека распределений.

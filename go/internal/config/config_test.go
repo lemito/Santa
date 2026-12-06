@@ -61,6 +61,27 @@ func TestLoadOverridesAndRejectsInvalidValues(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsRemainingInvalidOverrides(t *testing.T) {
+	t.Setenv("ASPNETCORE_ENVIRONMENT", "Testing")
+	for _, tc := range []struct{ key, value string }{
+		{"SANTA_GO_SECURE_COOKIES", "not-bool"},
+		{"SANTA_GO_MAX_HEADER_BYTES", "0"},
+		{"SANTA_GO_MAX_IN_FLIGHT_REQUESTS", "0"},
+		{"SANTA_GO_DB_MAX_OPEN_CONNS", "bad"},
+		{"SANTA_GO_READ_HEADER_TIMEOUT", "bad"},
+		{"SANTA_GO_READ_TIMEOUT", "0s"},
+		{"SANTA_GO_WRITE_TIMEOUT", "-1s"},
+		{"SANTA_GO_IDLE_TIMEOUT", "bad"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			if _, err := Load(); err == nil {
+				t.Fatalf("Load accepted %s=%q", tc.key, tc.value)
+			}
+		})
+	}
+}
+
 func TestProductionFailsClosed(t *testing.T) {
 	t.Setenv("ASPNETCORE_ENVIRONMENT", "Production")
 	t.Setenv("SANTA_GO_SECURE_COOKIES", "false")
@@ -82,11 +103,36 @@ func TestProductionFailsClosed(t *testing.T) {
 
 func TestInvalidTrustedProxyAndOrigin(t *testing.T) {
 	t.Setenv("ASPNETCORE_ENVIRONMENT", "Testing")
-	for key, value := range map[string]string{"SANTA_GO_TRUSTED_PROXIES": "not-an-ip", "SANTA_GO_PUBLIC_ORIGIN": "https://example.com/path"} {
+	for key, value := range map[string]string{
+		"SANTA_GO_TRUSTED_PROXIES": "not-an-ip",
+		"SANTA_GO_PUBLIC_ORIGIN":   "https://example.com/path",
+	} {
 		t.Setenv(key, value)
 		if _, err := Load(); err == nil {
 			t.Fatalf("accepted %s=%q", key, value)
 		}
 		t.Setenv(key, "")
+	}
+}
+
+func TestOriginAndProxyEdgeCases(t *testing.T) {
+	t.Setenv("ASPNETCORE_ENVIRONMENT", "Testing")
+	for _, origin := range []string{
+		"ftp://santa.example",
+		"https://santa.example/path",
+		"https://santa.example?query=1",
+		"https://santa.example#fragment",
+	} {
+		t.Setenv("SANTA_GO_PUBLIC_ORIGIN", origin)
+		if _, err := Load(); err == nil {
+			t.Fatalf("accepted invalid origin %q", origin)
+		}
+	}
+	for _, proxies := range []string{"10.0.0.1,", ",10.0.0.1", "10.0.0.0/33"} {
+		t.Setenv("SANTA_GO_PUBLIC_ORIGIN", "")
+		t.Setenv("SANTA_GO_TRUSTED_PROXIES", proxies)
+		if _, err := Load(); err == nil {
+			t.Fatalf("accepted invalid proxies %q", proxies)
+		}
 	}
 }
