@@ -19,6 +19,10 @@ spec:
         {{- include "santa.selectorLabels" . | nindent 8 }}
     spec:
       restartPolicy: Never
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       serviceAccountName: {{ include "santa.serviceAccountName" . }}
       automountServiceAccountToken: false
       securityContext:
