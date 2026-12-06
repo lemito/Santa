@@ -11,4 +11,5 @@ spec:
   selector:
     matchLabels:
       {{- include "santa.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: web
 {{- end }}
