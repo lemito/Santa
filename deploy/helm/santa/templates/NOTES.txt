@@ -1,9 +1,9 @@
 Santa has been rendered for host:
   https://{{ include "santa.firstHost" . }}
 
-Verify the release and TLS resources:
+Verify the release, Ingress, issuer, and TLS resources:
   helm status {{ .Release.Name }} --namespace {{ .Release.Namespace }}
-  kubectl get ingress,certificate,pods --namespace {{ .Release.Namespace }}
+  kubectl get ingress,certificate,clusterissuer,pods --namespace {{ .Release.Namespace }}
 
 When postgres.enabled=true (the default), this chart provisions a single-node
 PostgreSQL StatefulSet, client and headless Services, a generated Secret, and a
@@ -11,6 +11,7 @@ persistent volume claim. Inspect them with:
   kubectl get statefulset,svc,pvc,secret,job,pods --namespace {{ .Release.Namespace }}
 
 Set postgres.enabled=false to use an operator-managed external PostgreSQL and
-provide database.existingSecret/database.urlKey. The chart still does not
-provision DNS, the Ingress controller, or cert-manager. HA, backups, and
- disaster recovery for PostgreSQL are outside this chart.
+provide database.existingSecret/database.urlKey. The repository includes deploy/install.sh, which installs the Traefik Ingress
+controller and cert-manager before installing this chart. DNS still must point
+{{ include "santa.firstHost" . }} at the controller's external address. HA,
+backups, and disaster recovery for PostgreSQL are outside this chart.

@@ -69,11 +69,8 @@ service:
 
 ingress:
   enabled: true
-  className: nginx
-  annotations:
-    nginx.ingress.kubernetes.io/proxy-body-size: 1m
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
+  className: traefik
+  annotations: {}
   hosts:
     - host: santa.example.invalid
       paths:
@@ -86,6 +83,11 @@ ingress:
 
 certManager:
   enabled: true
+  createIssuer: true
+  acme:
+    email: ""
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretName: santa-letsencrypt
   issuerRef:
     name: letsencrypt-prod
     kind: ClusterIssuer

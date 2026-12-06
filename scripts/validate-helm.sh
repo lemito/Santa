@@ -41,6 +41,7 @@ for expected in \
   '^kind: Job$' \
   '^kind: StatefulSet$' \
   '^kind: Secret$' \
+  '^kind: ClusterIssuer$' \
   'volumeClaimTemplates:' \
   'image: postgres:19.0-bookworm' \
   'post-install,post-upgrade' \
@@ -58,6 +59,7 @@ done
 grep -q 'until pg_isready -d' "$rendered"
 grep -q 'name: santa-postgres' "$rendered"
 grep -q 'clusterIP: None' "$rendered"
+grep -q 'ingressClassName: traefik' "$rendered"
 grep -q 'libsanta_native.so' go/Dockerfile
 
 # Only Deployment and Job documents must keep DATABASE_URL behind secretKeyRef.

@@ -106,9 +106,19 @@
     },
     "certManager": {
       "type": "object",
-      "required": ["enabled", "issuerRef", "secretName"],
+      "required": ["enabled", "createIssuer", "acme", "issuerRef", "secretName"],
       "properties": {
         "enabled": {"type": "boolean"},
+        "createIssuer": {"type": "boolean"},
+        "acme": {
+          "type": "object",
+          "required": ["email", "server", "privateKeySecretName"],
+          "properties": {
+            "email": {"type": "string"},
+            "server": {"type": "string", "minLength": 1},
+            "privateKeySecretName": {"type": "string", "minLength": 1}
+          }
+        },
         "issuerRef": {
           "type": "object",
           "required": ["name", "kind"],
