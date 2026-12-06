@@ -6,12 +6,15 @@ The repository includes `deploy/install.sh`, an end-to-end cluster installation 
 
 PostgreSQL has two modes:
 
-- Built-in mode (default): `postgres.enabled=true` provisions a single-node PostgreSQL 19 StatefulSet, client and headless Services, a generated Kubernetes Secret, and a PVC. The password is generated on first install and retained on upgrades through the existing Secret.
+- Built-in mode (default): `postgres.enabled=true` provisions a single-node PostgreSQL 17 StatefulSet, client and headless Services, a generated Kubernetes Secret, and a PVC. The password is generated on first install and retained on upgrades through the existing Secret.
 - External mode: `postgres.enabled=false` provisions no PostgreSQL resources. The operator must create a Secret containing the PostgreSQL URL under `database.urlKey` and set `database.existingSecret`.
 
 The application Ingress defaults to the Traefik class. `deploy/install.sh` creates a LoadBalancer service for Traefik and installs cert-manager CRDs/controllers before creating the `ClusterIssuer`. DNS for `SANTA_HOST` must point to the external address assigned to Traefik.
 
 Built-in PostgreSQL is not HA and does not provide backups or disaster recovery.
+The default image uses the PVC mounted at `/var/lib/postgresql/data`. When upgrading an existing release, keep the PostgreSQL major version that initialized its PVC. Major-version changes require a database migration.
+
+`nodeSelector` applies to the application, migration Job, and built-in PostgreSQL. With a node-local storage class, keep the node that hosts the PostgreSQL PVC eligible when changing the selector.
 
 Local checks:
 

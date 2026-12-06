@@ -43,7 +43,7 @@ for expected in \
   '^kind: Secret$' \
   '^kind: ClusterIssuer$' \
   'volumeClaimTemplates:' \
-  'image: postgres:19.0-bookworm' \
+  'image: postgres:17-bookworm' \
   'post-install,post-upgrade' \
   'postgres-password:' \
   'database-url:' \

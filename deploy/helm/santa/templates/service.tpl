@@ -14,3 +14,4 @@ spec:
       protocol: TCP
   selector:
     {{- include "santa.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: web

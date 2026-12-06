@@ -24,7 +24,7 @@ postgres:
   enabled: true
   image:
     repository: postgres
-    tag: "19.0-bookworm"
+    tag: "17-bookworm"
     pullPolicy: IfNotPresent
   database: santa
   username: santa
@@ -106,6 +106,7 @@ resources:
 
 podSecurityContext:
   runAsNonRoot: true
+  runAsUser: 65534
   seccompProfile:
     type: RuntimeDefault
 

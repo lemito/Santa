@@ -18,7 +18,8 @@ spec:
     metadata:
       labels:
         {{- include "santa.selectorLabels" . | nindent 8 }}
-        {{- with .Values.podLabels }}
+        app.kubernetes.io/component: web
+        {{- with omit .Values.podLabels "app.kubernetes.io/component" }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
