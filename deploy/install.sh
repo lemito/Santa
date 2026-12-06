@@ -7,7 +7,7 @@ TRAEFIK_CHART_VERSION="${TRAEFIK_CHART_VERSION:-43.1.0}"
 CERT_MANAGER_CHART_VERSION="${CERT_MANAGER_CHART_VERSION:-v1.19.2}"
 RELEASE_NAME="${RELEASE_NAME:-santa}"
 NAMESPACE="${NAMESPACE:-santa}"
-IMAGE_REPOSITORY="${IMAGE_REPOSITORY:-ghcr.io/lemito/santa-go}"
+IMAGE_REPOSITORY="${IMAGE_REPOSITORY:-ghcr.io/lemito/santa}"
 
 : "${ACME_EMAIL:?Set ACME_EMAIL to the address used for ACME notifications}"
 : "${SANTA_HOST:?Set SANTA_HOST to the public DNS name pointing to the cluster}"
