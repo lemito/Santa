@@ -174,7 +174,8 @@ jobs:
           SANTA_TEST_DB: postgres://santa:santa_test@127.0.0.1:5432/santa_go_test?sslmode=disable
         run: |
           DATABASE_URL="$SANTA_TEST_DB" "$RUNNER_TEMP/santa-build/out/santa-go" -migrate
-          go test -race ./...
+          # Integration tests share the single CI database; serialize packages.
+          go test -race -p 1 ./...
 
   go_publish:
     name: Go Publish
