@@ -18,15 +18,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build Go
+  native:
+    name: Build and test native library
     runs-on: ubuntu-24.04
     # Match the runtime image's libc and libstdc++.
-    container: golang:1.23-bookworm
+    container: &bookworm golang:1.23-bookworm
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
+          persist-credentials: false
+
+      - name: Build and test santa_native
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure --no-tests=error
+          cmake --install build --prefix "$RUNNER_TEMP/santa-build/out/native"
+
+      - name: Pack native library
+        run: |
+          mkdir -p artifacts
+          tar -czf artifacts/santa-native.tar.gz -C "$RUNNER_TEMP/santa-build" out/native
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: santa-native
+          path: artifacts/santa-native.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  build:
+    name: Build Go
+    needs: native
+    runs-on: ubuntu-24.04
+    container: *bookworm
+    steps:
+      - &checkout
+        uses: actions/checkout@v6
+        with:
           persist-credentials: false
 
       - &setup-go
@@ -35,13 +68,15 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
-      - name: Build cgo dependency
+      - uses: actions/download-artifact@v4
+        with:
+          name: santa-native
+          path: artifacts
+
+      - name: Unpack native library
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends cmake pkg-config
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
-          cmake --build build --parallel 2 --target santa_native
-          cmake --install build --prefix "$RUNNER_TEMP/santa-build/out/native"
+          mkdir -p "$RUNNER_TEMP/santa-build"
+          tar -xzf artifacts/santa-native.tar.gz -C "$RUNNER_TEMP/santa-build"
 
       - name: Compile santa-go
         working-directory: go
@@ -67,10 +102,7 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     steps:
-      - &checkout
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
+      - *checkout
       - *setup-go
 
       - &download-build
