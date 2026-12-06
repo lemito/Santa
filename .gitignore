@@ -7,3 +7,7 @@ artifacts/
 AGENTS.md
 docs/*
 memory/*
+.hermes/
+*.gcov
+*.gcda
+*.gcno
