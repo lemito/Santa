@@ -47,7 +47,8 @@ The script installs:
 - cert-manager chart `v1.19.2` with CRDs enabled;
 - Santa with the built-in PostgreSQL, `ClusterIssuer/letsencrypt-prod`, Ingress, and Certificate.
 
-The default image repository is `ghcr.io/lemito/santa-go`. Override
+The default image repository is `ghcr.io/lemito/santa`, matching the GitHub
+repository name. Override
 `IMAGE_REPOSITORY` when using another registry.
 
 Inspect the result:
