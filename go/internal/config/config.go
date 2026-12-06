@@ -20,6 +20,7 @@ type Config struct {
 	WriteTimeout, IdleTimeout                time.Duration
 	RequestLimit, DrawConcurrency, RateLimit int
 	MaxHeaderBytes, MaxInFlightRequests      int
+	DBMaxOpenConns, DBMaxIdleConns           int
 }
 
 func Load() (Config, error) {
@@ -50,6 +51,7 @@ func Load() (Config, error) {
 		MaxHeaderBytes: 16384, MaxInFlightRequests: 256,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
+		DBMaxOpenConns: 8, DBMaxIdleConns: 4,
 	}
 	var err error
 	if cfg.SessionTTL, err = durationEnv("SANTA_GO_SESSION_TTL", cfg.SessionTTL); err != nil {
@@ -75,6 +77,15 @@ func Load() (Config, error) {
 	}
 	if cfg.MaxInFlightRequests, err = positiveIntEnv("SANTA_GO_MAX_IN_FLIGHT_REQUESTS", cfg.MaxInFlightRequests); err != nil {
 		return Config{}, err
+	}
+	if cfg.DBMaxOpenConns, err = positiveIntEnv("SANTA_GO_DB_MAX_OPEN_CONNS", cfg.DBMaxOpenConns); err != nil {
+		return Config{}, err
+	}
+	if cfg.DBMaxIdleConns, err = positiveIntEnv("SANTA_GO_DB_MAX_IDLE_CONNS", cfg.DBMaxIdleConns); err != nil {
+		return Config{}, err
+	}
+	if cfg.DBMaxIdleConns > cfg.DBMaxOpenConns {
+		return Config{}, fmt.Errorf("SANTA_GO_DB_MAX_IDLE_CONNS must not exceed SANTA_GO_DB_MAX_OPEN_CONNS")
 	}
 	for key, target := range map[string]*time.Duration{
 		"SANTA_GO_READ_HEADER_TIMEOUT": &cfg.ReadHeaderTimeout,

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/schema#",
   "type": "object",
-  "required": ["image", "database", "ingress", "certManager"],
+  "required": ["image", "database", "postgres", "ingress", "certManager"],
   "properties": {
     "image": {
       "type": "object",
@@ -18,7 +18,49 @@
       "required": ["existingSecret", "urlKey"],
       "properties": {
         "existingSecret": {"type": "string", "minLength": 1},
-        "urlKey": {"type": "string", "minLength": 1}
+        "urlKey": {"type": "string", "minLength": 1},
+        "maxOpenConns": {"type": "integer", "minimum": 1, "maximum": 20},
+        "maxIdleConns": {"type": "integer", "minimum": 1, "maximum": 20}
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "required": ["enabled", "image", "database", "username", "servicePort", "config", "storage", "resources"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "image": {
+          "type": "object",
+          "required": ["repository", "tag", "pullPolicy"],
+          "properties": {
+            "repository": {"type": "string", "minLength": 1},
+            "tag": {"type": "string", "minLength": 1},
+            "pullPolicy": {"type": "string", "enum": ["Always", "IfNotPresent", "Never"]}
+          }
+        },
+        "database": {"type": "string", "minLength": 1},
+        "username": {"type": "string", "minLength": 1},
+        "servicePort": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "config": {
+          "type": "object",
+          "required": ["maxConnections", "sharedBuffers", "workMem", "maintenanceWorkMem", "effectiveCacheSize"],
+          "properties": {
+            "maxConnections": {"type": "integer", "minimum": 1, "maximum": 100},
+            "sharedBuffers": {"type": "string", "minLength": 1},
+            "workMem": {"type": "string", "minLength": 1},
+            "maintenanceWorkMem": {"type": "string", "minLength": 1},
+            "effectiveCacheSize": {"type": "string", "minLength": 1}
+          }
+        },
+        "storage": {
+          "type": "object",
+          "required": ["size", "storageClass", "accessModes"],
+          "properties": {
+            "size": {"type": "string", "minLength": 1},
+            "storageClass": {"type": "string"},
+            "accessModes": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+          }
+        },
+        "resources": {"type": "object"}
       }
     },
     "ingress": {

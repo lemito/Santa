@@ -42,3 +42,19 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "santa.firstHost" -}}
 {{- (index .Values.ingress.hosts 0).host -}}
 {{- end -}}
+
+{{- define "santa.postgresName" -}}
+{{- printf "%s-postgres" (include "santa.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "santa.postgresHeadlessName" -}}
+{{- printf "%s-headless" (include "santa.postgresName" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "santa.databaseSecretName" -}}
+{{- if .Values.postgres.enabled -}}
+{{- printf "%s-database" (include "santa.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- .Values.database.existingSecret -}}
+{{- end -}}
+{{- end -}}

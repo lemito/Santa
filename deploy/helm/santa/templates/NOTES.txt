@@ -5,5 +5,12 @@ Verify the release and TLS resources:
   helm status {{ .Release.Name }} --namespace {{ .Release.Namespace }}
   kubectl get ingress,certificate,pods --namespace {{ .Release.Namespace }}
 
-The chart references an existing PostgreSQL Secret and an external cert-manager issuer.
-It does not provision PostgreSQL, DNS, the Ingress controller, or cert-manager.
+When postgres.enabled=true (the default), this chart provisions a single-node
+PostgreSQL StatefulSet, client and headless Services, a generated Secret, and a
+persistent volume claim. Inspect them with:
+  kubectl get statefulset,svc,pvc,secret,job,pods --namespace {{ .Release.Namespace }}
+
+Set postgres.enabled=false to use an operator-managed external PostgreSQL and
+provide database.existingSecret/database.urlKey. The chart still does not
+provision DNS, the Ingress controller, or cert-manager. HA, backups, and
+ disaster recovery for PostgreSQL are outside this chart.

@@ -9,6 +9,7 @@ fi
 
 chart_dir=deploy/helm/santa
 rendered="${TMPDIR:-/tmp}/santa-helm-rendered.yaml"
+external_rendered="${TMPDIR:-/tmp}/santa-helm-external-rendered.yaml"
 if [[ ! -f "$chart_dir/Chart.yaml" ]]; then
   echo "Helm chart not found: $chart_dir" >&2
   exit 1
@@ -32,17 +33,71 @@ helm template santa "$chart_dir" \
   --set certManager.issuerRef.name=letsencrypt-prod \
   > "$rendered"
 
-grep -q '^kind: Deployment$' "$rendered"
-grep -q '^kind: Service$' "$rendered"
-grep -q '^kind: Ingress$' "$rendered"
-grep -q '^kind: Certificate$' "$rendered"
-grep -q '^kind: Job$' "$rendered"
-grep -q '/usr/local/bin/santa-go' "$rendered"
+for expected in \
+  '^kind: Deployment$' \
+  '^kind: Service$' \
+  '^kind: Ingress$' \
+  '^kind: Certificate$' \
+  '^kind: Job$' \
+  '^kind: StatefulSet$' \
+  '^kind: Secret$' \
+  'volumeClaimTemplates:' \
+  'image: postgres:19.0-bookworm' \
+  'post-install,post-upgrade' \
+  'postgres-password:' \
+  'database-url:' \
+  'memory: 128Mi' \
+  'memory: 256Mi' \
+  'memory: 32Mi' \
+  'memory: 96Mi' \
+  'replicas: 1' \
+  'max_connections=20'; do
+  grep -q "$expected" "$rendered"
+done
+
+grep -q 'until pg_isready -d' "$rendered"
+grep -q 'name: santa-postgres' "$rendered"
+grep -q 'clusterIP: None' "$rendered"
 grep -q 'libsanta_native.so' go/Dockerfile
-if grep -Eq 'POSTGRES_PASSWORD|replace-with-a-random-password|DATABASE_URL:.*postgres://' "$rendered"; then
-  echo 'secret-like material found in rendered chart' >&2
+
+# Only Deployment and Job documents must keep DATABASE_URL behind secretKeyRef.
+if awk '
+  /^kind: (Deployment|Job)$/ { in_app=1; next }
+  /^kind:/ { in_app=0 }
+  in_app && /DATABASE_URL:/ { seen=1 }
+  in_app && seen && /value:[[:space:]]*postgres:\/\// { exit 1 }
+  /^---$/ { in_app=0; seen=0 }
+' "$rendered"; then :; else
+  echo 'open database URL found in Deployment or Job' >&2
   exit 1
 fi
+
+helm template santa "$chart_dir" \
+  --namespace santa \
+  --set image.repository=registry.example.invalid/santa-go \
+  --set image.tag=validation \
+  --set postgres.enabled=false \
+  --set database.existingSecret=external-db \
+  > "$external_rendered"
+if grep -q '^kind: StatefulSet$' "$external_rendered" || grep -q 'app.kubernetes.io/component: postgres' "$external_rendered"; then
+  echo 'PostgreSQL resources rendered while postgres.enabled=false' >&2
+  exit 1
+fi
+grep -q 'name: external-db' "$external_rendered"
+if grep -q 'until pg_isready -d' "$external_rendered"; then
+  echo 'PostgreSQL wait initContainer rendered in external mode' >&2
+  exit 1
+fi
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+text = Path('deploy/helm/santa/values.yaml').read_text()
+open_conns = int(re.search(r'^  maxOpenConns: (\d+)$', text, re.M).group(1))
+idle_conns = int(re.search(r'^  maxIdleConns: (\d+)$', text, re.M).group(1))
+if idle_conns > open_conns:
+    raise SystemExit('database.maxIdleConns must not exceed database.maxOpenConns')
+PY
 
 if command -v kubeconform >/dev/null 2>&1; then
   kubeconform -strict -ignore-missing-schemas "$rendered"
