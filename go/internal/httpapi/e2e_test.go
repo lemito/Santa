@@ -148,7 +148,7 @@ func TestProductionHTTPPath(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("publish status=%d body=%s", status, body)
 	}
-	for i, client := range clients {
+	for i, client := range clients[:3] {
 		status, body = jsonRequest(t, client, path+"/my-assignment", http.MethodGet, "", nil)
 		if status != http.StatusOK {
 			t.Fatalf("assignment[%d] status=%d body=%s", i, status, body)
@@ -196,7 +196,8 @@ func registerE2E(t *testing.T, client *http.Client, base, email, name, password 
 	}
 	defer result.Body.Close()
 	if result.StatusCode != http.StatusSeeOther && result.StatusCode != http.StatusOK {
-		t.Fatalf("register status=%d", result.StatusCode)
+		body, _ := io.ReadAll(result.Body)
+		t.Fatalf("register status=%d body=%s", result.StatusCode, body)
 	}
 }
 

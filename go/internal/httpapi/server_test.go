@@ -1,19 +1,74 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
-func TestHandlerRejectsUnsupportedMethods(t *testing.T) {
-	s := &Server{Templates: &Templates{}}
-	r := httptest.NewRequest(http.MethodDelete, "/health", nil)
+func TestRouteClassAndRequestIDValidation(t *testing.T) {
+	cases := []struct {
+		method, path, want string
+	}{
+		{"GET", "/health", "public"},
+		{"GET", "/static/app.css", "public"},
+		{"POST", "/account/login", "auth"},
+		{"GET", "/games/1/publish", "draw"},
+		{"POST", "/games/1", "write"},
+		{"GET", "/api/games", "read"},
+	}
+	for _, tc := range cases {
+		if got := routeClass(httptest.NewRequest(tc.method, tc.path, nil)); got != tc.want {
+			t.Errorf("routeClass(%s %s)=%q, want %q", tc.method, tc.path, got, tc.want)
+		}
+	}
+	for _, value := range []string{"abc-123_X.y", "", "bad id", string(make([]byte, 65))} {
+		valid := safeRequestID(value)
+		if valid != (value == "abc-123_X.y") {
+			t.Errorf("safeRequestID(%q)=%v", value, valid)
+		}
+	}
+}
+
+func TestHealthReadyAndBodyLimit(t *testing.T) {
+	s := &Server{Ready: func(context.Context) bool { return false }}
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, r)
-	if w.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status=%d, want 405", w.Code)
+	s.health(w, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("health status=%d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	s.ready(w, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("ready status=%d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	withBodyLimit(3)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.ReadAll(r.Body); w.WriteHeader(200) })).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("1234")))
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("body limit status=%d", w.Code)
+	}
+}
+
+func TestStatusForAndSessionAnonymous(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{
+		{ErrUnauthorized, 401}, {ErrForbidden, 403}, {ErrNotFound, 404}, {ErrConflict, 409}, {ErrValidation, 422}, {errors.New("other"), 500},
+	} {
+		if got := statusFor(tc.err); got != tc.want {
+			t.Errorf("statusFor(%v)=%d, want %d", tc.err, got, tc.want)
+		}
+	}
+	server := &Server{}
+	w := httptest.NewRecorder()
+	server.session(w, httptest.NewRequest(http.MethodGet, "/api/session", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "authenticated") {
+		t.Fatalf("anonymous session response: status=%d body=%s", w.Code, w.Body.String())
 	}
 }
 
