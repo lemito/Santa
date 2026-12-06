@@ -2,31 +2,26 @@
 
 This chart deploys the Go Santa service from `go/Dockerfile`. That Dockerfile builds the C++ assignment core through CMake, consumes the `third_party/yasl` Git submodule, and packages `libsanta_native.so` in the same runtime image. The .NET application and root `Dockerfile` are not part of this deployment.
 
+The repository includes `deploy/install.sh`, an end-to-end cluster installation script. It installs the cluster-wide Traefik Ingress controller and cert-manager, then installs this chart with a `ClusterIssuer`, Ingress, and automatic Let’s Encrypt TLS certificate.
+
 PostgreSQL has two modes:
 
 - Built-in mode (default): `postgres.enabled=true` provisions a single-node PostgreSQL 19 StatefulSet, client and headless Services, a generated Kubernetes Secret, and a PVC. The password is generated on first install and retained on upgrades through the existing Secret.
 - External mode: `postgres.enabled=false` provisions no PostgreSQL resources. The operator must create a Secret containing the PostgreSQL URL under `database.urlKey` and set `database.existingSecret`.
 
-The chart does not provision DNS, an Ingress controller, cert-manager, a registry, or a cluster-wide issuer. Built-in PostgreSQL is not HA and does not provide backups or disaster recovery.
+The application Ingress defaults to the Traefik class. `deploy/install.sh` creates a LoadBalancer service for Traefik and installs cert-manager CRDs/controllers before creating the `ClusterIssuer`. DNS for `SANTA_HOST` must point to the external address assigned to Traefik.
 
-Required operator inputs:
-
-- immutable Go image repository and tag or digest;
-- the Ingress class and public hostname;
-- an existing cert-manager `Issuer` or `ClusterIssuer`;
-- the actual Ingress-controller peer CIDRs for `config.trustedProxies`;
-- a StorageClass supporting `ReadWriteOnce` when using built-in PostgreSQL.
-
-The application Deployment waits for PostgreSQL when built-in mode is enabled. Database migrations run once per Helm install/upgrade through a post-install/post-upgrade Job using the same image and Secret.
+Built-in PostgreSQL is not HA and does not provide backups or disaster recovery.
 
 Local checks:
 
 ```bash
 helm lint deploy/helm/santa
 bash scripts/validate-helm.sh
+bash -n deploy/install.sh
 ```
 
-Build and validate the image from the repository root:
+Build and push the image from the repository root:
 
 ```bash
 git submodule update --init third_party/yasl
@@ -36,39 +31,32 @@ docker push "$IMAGE"
 bash scripts/validate-go-image.sh "$IMAGE"
 ```
 
-Render and install from the operator's target-cluster workstation only:
+Install everything into a target cluster:
 
 ```bash
-helm template santa deploy/helm/santa \
-  --namespace santa \
-  --values deploy/helm/santa/values.yaml \
-  --set image.repository=registry.example.com/team/santa-go \
-  --set image.tag="$GIT_COMMIT" \
-  --set ingress.hosts[0].host=santa.example.com \
-  --set ingress.tls[0].hosts[0]=santa.example.com \
-  --set certManager.issuerRef.name=letsencrypt-prod \
-  > /tmp/santa-target.yaml
-kubectl apply --namespace santa --dry-run=server -f /tmp/santa-target.yaml
-
-helm upgrade --install santa deploy/helm/santa \
-  --namespace santa \
-  --create-namespace \
-  --set image.repository=registry.example.com/team/santa-go \
-  --set image.tag="$GIT_COMMIT" \
-  --set ingress.hosts[0].host=santa.example.com \
-  --set ingress.tls[0].hosts[0]=santa.example.com \
-  --set certManager.issuerRef.name=letsencrypt-prod \
-  --atomic --wait --timeout 10m
+export ACME_EMAIL=operator@example.com
+export SANTA_HOST=santa.example.com
+export IMAGE_REPOSITORY=registry.example.com/team/santa-go
+export IMAGE_TAG="$GIT_COMMIT"
+bash deploy/install.sh
 ```
 
-Verify the deployment:
+The script installs:
+
+- Traefik chart `43.1.0` as the Ingress controller;
+- cert-manager chart `v1.19.2` with CRDs enabled;
+- Santa with the built-in PostgreSQL, `ClusterIssuer/letsencrypt-prod`, Ingress, and Certificate.
+
+Inspect the result:
 
 ```bash
-kubectl -n santa get statefulset,svc,pvc,job,deploy,pods
-kubectl -n santa rollout status statefulset/santa-postgres --timeout=5m
-kubectl -n santa get jobs
+kubectl -n traefik get svc
+kubectl -n cert-manager get pods
+kubectl -n santa get statefulset,svc,pvc,clusterissuer,certificate,job,deploy,pods
+kubectl -n santa describe certificate santa-tls
+kubectl -n santa get secret santa-tls
 ```
 
-For external PostgreSQL, add `--set postgres.enabled=false --set database.existingSecret=external-db` and do not put a password in the command line, README, or values file.
+For external PostgreSQL, add `--set postgres.enabled=false --set database.existingSecret=external-db` to the final Santa Helm command in `deploy/install.sh` and do not put a database password in the command line, README, or values file.
 
-Remote installation and certificate issuance are intentionally not run by local development commands.
+For an existing Ingress controller or issuer, set `ingress.className`, set `certManager.createIssuer=false`, and point `certManager.issuerRef` to the pre-created issuer.
