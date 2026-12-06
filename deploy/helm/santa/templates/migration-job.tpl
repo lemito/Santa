@@ -7,7 +7,7 @@ metadata:
   labels:
     {{- include "santa.labels" . | nindent 4 }}
   annotations:
-    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook": post-install,post-upgrade
     "helm.sh/hook-weight": "0"
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 spec:
@@ -29,6 +29,22 @@ spec:
         - name: {{ . }}
         {{- end }}
       {{- end }}
+      {{- if .Values.postgres.enabled }}
+      initContainers:
+        - name: wait-for-postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.postgres.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - until pg_isready -d "$DATABASE_URL"; do sleep 2; done
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "santa.databaseSecretName" . }}
+                  key: {{ .Values.database.urlKey }}
+      {{- end }}
       containers:
         - name: santa-migration
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -41,7 +57,7 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.database.existingSecret }}
+                  name: {{ include "santa.databaseSecretName" . }}
                   key: {{ .Values.database.urlKey }}
             - name: ASPNETCORE_ENVIRONMENT
               value: Production
@@ -55,4 +71,8 @@ spec:
             {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- with .Values.migration.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
 {{- end }}

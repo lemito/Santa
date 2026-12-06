@@ -1,4 +1,4 @@
-replicaCount: 2
+replicaCount: 1
 
 image:
   repository: registry.example.invalid/santa-go
@@ -17,6 +17,36 @@ serviceAccount:
 database:
   existingSecret: santa-database
   urlKey: database-url
+  maxOpenConns: 8
+  maxIdleConns: 4
+
+postgres:
+  enabled: true
+  image:
+    repository: postgres
+    tag: "19.0-bookworm"
+    pullPolicy: IfNotPresent
+  database: santa
+  username: santa
+  servicePort: 5432
+  config:
+    maxConnections: 20
+    sharedBuffers: 32MB
+    workMem: 1MB
+    maintenanceWorkMem: 16MB
+    effectiveCacheSize: 96MB
+  storage:
+    size: 10Gi
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
 
 config:
   trustedProxies: []
@@ -64,7 +94,13 @@ certManager:
 podAnnotations: {}
 podLabels: {}
 
-resources: {}
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    cpu: 150m
+    memory: 192Mi
 
 podSecurityContext:
   runAsNonRoot: true
@@ -82,6 +118,13 @@ migration:
   enabled: true
   backoffLimit: 4
   activeDeadlineSeconds: 600
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 96Mi
 
 podDisruptionBudget:
   enabled: true

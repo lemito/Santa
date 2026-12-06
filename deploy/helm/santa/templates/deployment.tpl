@@ -33,6 +33,22 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.postgres.enabled }}
+      initContainers:
+        - name: wait-for-postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.postgres.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - until pg_isready -d "$DATABASE_URL"; do sleep 2; done
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "santa.databaseSecretName" . }}
+                  key: {{ .Values.database.urlKey }}
+      {{- end }}
       containers:
         - name: santa-go
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -47,12 +63,16 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.database.existingSecret }}
+                  name: {{ include "santa.databaseSecretName" . }}
                   key: {{ .Values.database.urlKey }}
             - name: ASPNETCORE_ENVIRONMENT
               value: Production
             - name: SANTA_GO_SECURE_COOKIES
               value: "true"
+            - name: SANTA_GO_DB_MAX_OPEN_CONNS
+              value: {{ .Values.database.maxOpenConns | int | quote }}
+            - name: SANTA_GO_DB_MAX_IDLE_CONNS
+              value: {{ .Values.database.maxIdleConns | int | quote }}
             - name: SANTA_GO_PUBLIC_ORIGIN
               value: "https://{{ include "santa.firstHost" . }}"
             {{- with .Values.config.trustedProxies }}

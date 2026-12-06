@@ -45,6 +45,8 @@ func main() {
 	if err != nil {
 		logger.Fatal("database_open_failed", zap.Error(err))
 	}
+	db.SetMaxOpenConns(cfg.DBMaxOpenConns)
+	db.SetMaxIdleConns(cfg.DBMaxIdleConns)
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(rootCtx, 10*time.Second)
 	defer cancel()
