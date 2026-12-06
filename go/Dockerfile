@@ -1,4 +1,4 @@
-FROM golang:1.23-bookworm AS native
+FROM docker.io/library/buildpack-deps:bookworm AS native
 RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ make && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY CMakeLists.txt ./CMakeLists.txt

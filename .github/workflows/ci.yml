@@ -22,7 +22,7 @@ jobs:
     name: Native Build
     runs-on: ubuntu-24.04
     # Match the runtime image's libc and libstdc++.
-    container: &bookworm golang:1.23-bookworm
+    container: &native-image docker.io/library/buildpack-deps:bookworm
     # CTest records absolute paths to the test executables.
     env: &native-env
       NATIVE_ROOT: /tmp/santa-native-ci
@@ -57,7 +57,7 @@ jobs:
     name: Native Test
     needs: native_build
     runs-on: ubuntu-24.04
-    container: *bookworm
+    container: *native-image
     env: *native-env
     steps:
       - &download-native
@@ -78,7 +78,7 @@ jobs:
     name: Go Build
     needs: native_build
     runs-on: ubuntu-24.04
-    container: *bookworm
+    container: golang:1.23-bookworm
     steps:
       - &checkout
         uses: actions/checkout@v6
