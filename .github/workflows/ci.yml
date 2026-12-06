@@ -1,0 +1,210 @@
+name: Santa Go CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native_build:
+    name: Native Build
+    runs-on: ubuntu-24.04
+    # Match the runtime image's libc and libstdc++.
+    container: &native-image docker.io/library/buildpack-deps:bookworm
+    # CTest records absolute paths to the test executables.
+    env: &native-env
+      NATIVE_ROOT: /tmp/santa-native-ci
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build santa_native and test executables
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake
+          cmake -S . -B "$NATIVE_ROOT/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build "$NATIVE_ROOT/build" --parallel 2
+          cmake --install "$NATIVE_ROOT/build" --prefix "$NATIVE_ROOT/out/native"
+
+      - name: Pack native build outputs
+        run: |
+          mkdir -p artifacts
+          tar -czf artifacts/santa-native.tar.gz -C "$NATIVE_ROOT" build out/native
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: santa-native
+          path: artifacts/santa-native.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  native_test:
+    name: Native Test
+    needs: native_build
+    runs-on: ubuntu-24.04
+    container: *native-image
+    env: *native-env
+    steps:
+      - &download-native
+        uses: actions/download-artifact@v4
+        with:
+          name: santa-native
+          path: artifacts
+
+      - name: Run CTest
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake
+          mkdir -p "$NATIVE_ROOT"
+          tar -xzf artifacts/santa-native.tar.gz -C "$NATIVE_ROOT" build
+          ctest --test-dir "$NATIVE_ROOT/build" --output-on-failure --no-tests=error
+
+  go_build:
+    name: Go Build
+    needs: native_build
+    runs-on: ubuntu-24.04
+    container: golang:1.23-bookworm
+    steps:
+      - &checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - &setup-go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - *download-native
+
+      - name: Unpack native library
+        run: |
+          mkdir -p "$RUNNER_TEMP/santa-build"
+          tar -xzf artifacts/santa-native.tar.gz -C "$RUNNER_TEMP/santa-build" out/native
+
+      - name: Compile santa-go
+        working-directory: go
+        run: |
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/santa-build/out/native/lib/pkgconfig"
+          go build -o "$RUNNER_TEMP/santa-build/out/santa-go" ./cmd/santa-go
+
+      - name: Pack build outputs
+        run: |
+          mkdir -p artifacts
+          tar -czf artifacts/santa-go.tar.gz -C "$RUNNER_TEMP/santa-build" out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: santa-go
+          path: artifacts/santa-go.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  go_lint:
+    name: Go Lint
+    needs: go_build
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - *setup-go
+
+      - &download-build
+        uses: actions/download-artifact@v4
+        with:
+          name: santa-go
+          path: artifacts
+
+      - &unpack-build
+        name: Unpack build outputs
+        run: |
+          mkdir -p "$RUNNER_TEMP/santa-build"
+          tar -xzf artifacts/santa-go.tar.gz -C "$RUNNER_TEMP/santa-build"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/santa-build/out/native/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/santa-build/out/native/lib" >> "$GITHUB_ENV"
+
+      - name: Run go vet
+        working-directory: go
+        run: go vet ./...
+
+  go_test:
+    name: Go Test
+    needs: go_build
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: santa_go_test
+          POSTGRES_USER: santa
+          POSTGRES_PASSWORD: santa_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U santa -d santa_go_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - *checkout
+      - *setup-go
+      - *download-build
+      - *unpack-build
+
+      - name: Run Go tests
+        working-directory: go
+        env:
+          ASPNETCORE_ENVIRONMENT: Testing
+          SANTA_TEST_DB: postgres://santa:santa_test@127.0.0.1:5432/santa_go_test?sslmode=disable
+        run: |
+          DATABASE_URL="$SANTA_TEST_DB" "$RUNNER_TEMP/santa-build/out/santa-go" -migrate
+          go test -race ./...
+
+  go_publish:
+    name: Go Publish
+    needs: [native_test, go_build, go_lint, go_test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - *checkout
+      - *download-build
+      - *unpack-build
+
+      - name: Build image
+        run: |
+          docker buildx build --load --file go/Dockerfile --tag santa:ci \
+            --build-context "build=$RUNNER_TEMP/santa-build" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag santa:ci "$image:$GITHUB_SHA"
+          docker push "$image:$GITHUB_SHA"
+          docker tag santa:ci "$image:latest"
+          docker push "$image:latest"
