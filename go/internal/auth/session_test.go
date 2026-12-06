@@ -48,3 +48,27 @@ func TestCurrentRejectsExpiredSession(t *testing.T) {
 		t.Fatalf("error=%v, want ErrSessionExpired", err)
 	}
 }
+
+func TestManagerCreatesAndValidatesSession(t *testing.T) {
+	store := &testSessionStore{}
+	manager := Manager{Store: store, TTL: time.Hour}
+	created, token, csrf, err := manager.New(context.Background(), uuid.New())
+	if err != nil || created.TokenHash == "" || token == "" || csrf == "" {
+		t.Fatalf("new session: session=%+v token=%q csrf=%q err=%v", created, token, csrf, err)
+	}
+	store.session = created
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: "santa_go_session", Value: token})
+	current, err := manager.Current(context.Background(), req)
+	if err != nil || current.ID != created.ID {
+		t.Fatalf("current=%+v err=%v", current, err)
+	}
+	if !manager.CheckCSRF(created, csrf) || manager.CheckCSRF(created, "wrong") {
+		t.Fatal("CSRF validation mismatch")
+	}
+	w := httptest.NewRecorder()
+	manager.SetCookie(w, token)
+	if len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].HttpOnly != true {
+		t.Fatal("session cookie was not HttpOnly")
+	}
+}

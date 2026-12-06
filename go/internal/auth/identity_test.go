@@ -13,3 +13,11 @@ func TestNormalizeEmail(t *testing.T) {
 		t.Fatal("normalization")
 	}
 }
+
+func TestVerifyIdentityRejectsMalformedHashes(t *testing.T) {
+	for _, encoded := range []string{"", "not-base64", "AQ==", "AAAAAAAAAAAAAAAAAAAAAA=="} {
+		if VerifyIdentityV3(encoded, "password") {
+			t.Fatalf("malformed hash %q was accepted", encoded)
+		}
+	}
+}
