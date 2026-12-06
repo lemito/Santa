@@ -36,8 +36,8 @@ Install everything into a target cluster:
 ```bash
 export ACME_EMAIL=operator@example.com
 export SANTA_HOST=santa.example.com
-export IMAGE_REPOSITORY=registry.example.com/team/santa-go
 export IMAGE_TAG="$GIT_COMMIT"
+
 bash deploy/install.sh
 ```
 
@@ -46,6 +46,9 @@ The script installs:
 - Traefik chart `43.1.0` as the Ingress controller;
 - cert-manager chart `v1.19.2` with CRDs enabled;
 - Santa with the built-in PostgreSQL, `ClusterIssuer/letsencrypt-prod`, Ingress, and Certificate.
+
+The default image repository is `ghcr.io/lemito/santa-go`. Override
+`IMAGE_REPOSITORY` when using another registry.
 
 Inspect the result:
 
