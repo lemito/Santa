@@ -76,7 +76,7 @@ jobs:
 
   go_build:
     name: Go Build
-    needs: native_test
+    needs: native_build
     runs-on: ubuntu-24.04
     container: *bookworm
     steps:
@@ -143,8 +143,8 @@ jobs:
         working-directory: go
         run: go vet ./...
 
-  test:
-    name: Test Go
+  go_test:
+    name: Go Test
     needs: go_build
     runs-on: ubuntu-24.04
     services:
@@ -178,7 +178,7 @@ jobs:
 
   go_publish:
     name: Go Publish
-    needs: [go_build, go_lint, test]
+    needs: [native_test, go_build, go_lint, go_test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
