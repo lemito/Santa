@@ -62,6 +62,17 @@ grep -q 'clusterIP: None' "$rendered"
 grep -q 'ingressClassName: traefik' "$rendered"
 grep -q 'libsanta_native.so' go/Dockerfile
 
+if helm template santa "$chart_dir" \
+  --namespace santa \
+  --set image.repository=registry.example.invalid/santa-go \
+  --set image.tag=validation \
+  --set database.maxOpenConns=4 \
+  --set database.maxIdleConns=5 \
+  >/dev/null 2>&1; then
+  echo 'invalid database connection-pool relationship was accepted' >&2
+  exit 1
+fi
+
 # Only Deployment and Job documents must keep DATABASE_URL behind secretKeyRef.
 if awk '
   /^kind: (Deployment|Job)$/ { in_app=1; next }
