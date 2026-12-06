@@ -7,10 +7,10 @@ TRAEFIK_CHART_VERSION="${TRAEFIK_CHART_VERSION:-43.1.0}"
 CERT_MANAGER_CHART_VERSION="${CERT_MANAGER_CHART_VERSION:-v1.19.2}"
 RELEASE_NAME="${RELEASE_NAME:-santa}"
 NAMESPACE="${NAMESPACE:-santa}"
+IMAGE_REPOSITORY="${IMAGE_REPOSITORY:-ghcr.io/lemito/santa-go}"
 
 : "${ACME_EMAIL:?Set ACME_EMAIL to the address used for ACME notifications}"
 : "${SANTA_HOST:?Set SANTA_HOST to the public DNS name pointing to the cluster}"
-: "${IMAGE_REPOSITORY:?Set IMAGE_REPOSITORY to the pushed Santa Go image repository}"
 : "${IMAGE_TAG:?Set IMAGE_TAG to the pushed Santa Go image tag or digest}"
 
 command -v "$HELM_BIN" >/dev/null 2>&1 || { echo "helm is required" >&2; exit 2; }
