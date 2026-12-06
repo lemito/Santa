@@ -5,17 +5,17 @@ COPY CMakeLists.txt ./CMakeLists.txt
 COPY cmake ./cmake
 COPY core ./core
 COPY third_party/yasl ./third_party/yasl
-RUN cmake -S . -B /src/build -DCMAKE_BUILD_TYPE=Release && cmake --build /src/build --target santa_native
-RUN cmake --install /src/build --prefix /usr/local
+RUN cmake -S . -B /src/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib && cmake --build /src/build --target santa_native
+RUN cmake --install /src/build --prefix /out/native
 COPY go ./go
 WORKDIR /src/go
-RUN PKG_CONFIG_PATH=/usr/local/lib/pkgconfig CGO_ENABLED=1 go build -o /out/santa-go ./cmd/santa-go
+RUN PKG_CONFIG_PATH=/out/native/lib/pkgconfig CGO_ENABLED=1 go build -o /out/santa-go ./cmd/santa-go
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 ca-certificates tzdata wget && rm -rf /var/lib/apt/lists/* \
     && groupadd --system santa \
     && useradd --system --gid santa --home-dir /app --no-create-home santa
 COPY --from=build /out/santa-go /usr/local/bin/santa-go
-COPY --from=build /src/build/libsanta_native.so.1.0.0 /usr/local/lib/libsanta_native.so.1.0.0
+COPY --from=build /out/native/lib/libsanta_native.so.1.0.0 /usr/local/lib/libsanta_native.so.1.0.0
 RUN ln -s libsanta_native.so.1.0.0 /usr/local/lib/libsanta_native.so.1 \
     && ln -s libsanta_native.so.1 /usr/local/lib/libsanta_native.so
 COPY go/templates /app/templates

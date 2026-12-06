@@ -19,40 +19,15 @@ concurrency:
 
 jobs:
   build:
-    name: Build Go image
+    name: Build Go
     runs-on: ubuntu-24.04
+    # Match the runtime image's libc and libstdc++.
+    container: golang:1.23-bookworm
     steps:
-      - &checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           submodules: recursive
           persist-credentials: false
-
-      - name: Build image
-        run: |
-          docker build --file go/Dockerfile --tag santa:ci \
-            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
-
-      - name: Save image
-        if: github.event_name == 'push'
-        run: docker save santa:ci --output "$RUNNER_TEMP/santa-image.tar"
-
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
-        with:
-          name: santa-image
-          path: ${{ runner.temp }}/santa-image.tar
-          retention-days: 7
-          if-no-files-found: error
-          overwrite: true
-
-  lint:
-    name: Lint Go
-    needs: build
-    runs-on: ubuntu-24.04
-    steps:
-      - *checkout
 
       - &setup-go
         uses: actions/setup-go@v6
@@ -60,14 +35,57 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
-      - &build-native
-        name: Build cgo dependency
+      - name: Build cgo dependency
         run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake pkg-config
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
           cmake --build build --parallel 2 --target santa_native
-          cmake --install build --prefix "$RUNNER_TEMP/santa-native"
-          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/santa-native/lib/pkgconfig" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/santa-native/lib" >> "$GITHUB_ENV"
+          cmake --install build --prefix "$RUNNER_TEMP/santa-build/out/native"
+
+      - name: Compile santa-go
+        working-directory: go
+        run: |
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/santa-build/out/native/lib/pkgconfig"
+          go build -o "$RUNNER_TEMP/santa-build/out/santa-go" ./cmd/santa-go
+
+      - name: Pack build outputs
+        run: |
+          mkdir -p artifacts
+          tar -czf artifacts/santa-go.tar.gz -C "$RUNNER_TEMP/santa-build" out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: santa-go
+          path: artifacts/santa-go.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  lint:
+    name: Lint Go
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - &checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - *setup-go
+
+      - &download-build
+        uses: actions/download-artifact@v4
+        with:
+          name: santa-go
+          path: artifacts
+
+      - &unpack-build
+        name: Unpack build outputs
+        run: |
+          mkdir -p "$RUNNER_TEMP/santa-build"
+          tar -xzf artifacts/santa-go.tar.gz -C "$RUNNER_TEMP/santa-build"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/santa-build/out/native/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/santa-build/out/native/lib" >> "$GITHUB_ENV"
 
       - name: Run go vet
         working-directory: go
@@ -94,7 +112,8 @@ jobs:
     steps:
       - *checkout
       - *setup-go
-      - *build-native
+      - *download-build
+      - *unpack-build
 
       - name: Run Go tests
         working-directory: go
@@ -102,7 +121,7 @@ jobs:
           ASPNETCORE_ENVIRONMENT: Testing
           SANTA_TEST_DB: postgres://santa:santa_test@127.0.0.1:5432/santa_go_test?sslmode=disable
         run: |
-          DATABASE_URL="$SANTA_TEST_DB" go run ./cmd/santa-go -migrate
+          DATABASE_URL="$SANTA_TEST_DB" "$RUNNER_TEMP/santa-build/out/santa-go" -migrate
           go test -race ./...
 
   publish:
@@ -111,15 +130,19 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       packages: write
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: santa-image
-          path: ${{ runner.temp }}
+      - *checkout
+      - *download-build
+      - *unpack-build
 
-      - name: Load image
-        run: docker load --input "$RUNNER_TEMP/santa-image.tar"
+      - name: Build image
+        run: |
+          docker buildx build --load --file go/Dockerfile --tag santa:ci \
+            --build-context "build=$RUNNER_TEMP/santa-build" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
 
       - name: Log in to GHCR
         env:
