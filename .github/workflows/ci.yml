@@ -102,7 +102,7 @@ jobs:
         working-directory: go
         run: |
           export PKG_CONFIG_PATH="$RUNNER_TEMP/santa-build/out/native/lib/pkgconfig"
-          go build -o "$RUNNER_TEMP/santa-build/out/santa-go" ./cmd/santa-go
+          go build -buildvcs=false -o "$RUNNER_TEMP/santa-build/out/santa-go" ./cmd/santa-go
 
       - name: Pack build outputs
         run: |
