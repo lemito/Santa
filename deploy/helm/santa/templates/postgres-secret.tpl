@@ -10,7 +10,7 @@
 {{- else }}
 {{- $password = randAlphaNum 32 -}}
 {{- end }}
-{{- $databaseURL := printf "postgres://%s:%s@%s:%d/%s?sslmode=disable" .Values.postgres.username $password (include "santa.postgresName" .) (.Values.postgres.servicePort | int) .Values.postgres.database -}}
+{{- $databaseURL := printf "postgres://%s:%s@%s:%d/%s?sslmode=disable" (.Values.postgres.username | urlquery) ($password | urlquery) (include "santa.postgresName" .) (.Values.postgres.servicePort | int) (.Values.postgres.database | urlquery) -}}
 apiVersion: v1
 kind: Secret
 metadata:
