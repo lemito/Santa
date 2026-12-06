@@ -18,30 +18,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  native:
-    name: Build and test native library
+  native_build:
+    name: Native Build
     runs-on: ubuntu-24.04
     # Match the runtime image's libc and libstdc++.
     container: &bookworm golang:1.23-bookworm
+    # CTest records absolute paths to the test executables.
+    env: &native-env
+      NATIVE_ROOT: /tmp/santa-native-ci
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
           persist-credentials: false
 
-      - name: Build and test santa_native
+      - name: Build santa_native and test executables
         run: |
           apt-get update
           apt-get install -y --no-install-recommends cmake
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_INSTALL_LIBDIR=lib
-          cmake --build build --parallel 2
-          ctest --test-dir build --output-on-failure --no-tests=error
-          cmake --install build --prefix "$RUNNER_TEMP/santa-build/out/native"
+          cmake -S . -B "$NATIVE_ROOT/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build "$NATIVE_ROOT/build" --parallel 2
+          cmake --install "$NATIVE_ROOT/build" --prefix "$NATIVE_ROOT/out/native"
 
-      - name: Pack native library
+      - name: Pack native build outputs
         run: |
           mkdir -p artifacts
-          tar -czf artifacts/santa-native.tar.gz -C "$RUNNER_TEMP/santa-build" out/native
+          tar -czf artifacts/santa-native.tar.gz -C "$NATIVE_ROOT" build out/native
 
       - uses: actions/upload-artifact@v4
         with:
@@ -51,9 +53,30 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  build:
-    name: Build Go
-    needs: native
+  native_test:
+    name: Native Test
+    needs: native_build
+    runs-on: ubuntu-24.04
+    container: *bookworm
+    env: *native-env
+    steps:
+      - &download-native
+        uses: actions/download-artifact@v4
+        with:
+          name: santa-native
+          path: artifacts
+
+      - name: Run CTest
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake
+          mkdir -p "$NATIVE_ROOT"
+          tar -xzf artifacts/santa-native.tar.gz -C "$NATIVE_ROOT" build
+          ctest --test-dir "$NATIVE_ROOT/build" --output-on-failure --no-tests=error
+
+  go_build:
+    name: Go Build
+    needs: native_test
     runs-on: ubuntu-24.04
     container: *bookworm
     steps:
@@ -68,15 +91,12 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: santa-native
-          path: artifacts
+      - *download-native
 
       - name: Unpack native library
         run: |
           mkdir -p "$RUNNER_TEMP/santa-build"
-          tar -xzf artifacts/santa-native.tar.gz -C "$RUNNER_TEMP/santa-build"
+          tar -xzf artifacts/santa-native.tar.gz -C "$RUNNER_TEMP/santa-build" out/native
 
       - name: Compile santa-go
         working-directory: go
@@ -97,9 +117,9 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  lint:
-    name: Lint Go
-    needs: build
+  go_lint:
+    name: Go Lint
+    needs: go_build
     runs-on: ubuntu-24.04
     steps:
       - *checkout
@@ -125,7 +145,7 @@ jobs:
 
   test:
     name: Test Go
-    needs: build
+    needs: go_build
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -156,9 +176,9 @@ jobs:
           DATABASE_URL="$SANTA_TEST_DB" "$RUNNER_TEMP/santa-build/out/santa-go" -migrate
           go test -race ./...
 
-  publish:
-    name: Publish to GHCR
-    needs: [build, lint, test]
+  go_publish:
+    name: Go Publish
+    needs: [go_build, go_lint, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
