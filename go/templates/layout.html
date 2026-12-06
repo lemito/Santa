@@ -1,1 +1,30 @@
-{{define "layout"}}<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{if .Title}}{{.Title}} — {{end}}Тайный Санта</title><link rel="stylesheet" href="/static/app.css"></head><body><a class="skip-link" href="#main">К содержимому</a>{{template "header" .}}<main id="main">{{if eq .Page "home"}}{{template "home" .}}{{else if eq .Page "login"}}{{template "login" .}}{{else if eq .Page "register"}}{{template "register" .}}{{else if eq .Page "game"}}{{template "game" .}}{{else}}{{template "not-found" .}}{{end}}</main></body></html>{{end}}
+{{define "layout"}}<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{if .Title}}{{.Title}} — {{end}}Тайный Санта</title><link rel="stylesheet" href="/static/app.css">
+<script>
+(() => {
+  const sleighArt = [
+    "          __        _.-'~`-,_",
+    "         /  \\      (  o  )   '-,",
+    "        / /\\ \\      '-,_,-'      '-,",
+    "  ___  / /__\\ \\  ___               '-,",
+    " /   \\| |    | |/   \\      *    *     '-,",
+    "|  *  | |    | |  *  |   *    *    *     '-,",
+    " \\___/| |____| |\\___/       *    *    *     '-,",
+    "   \\_ | |____| | _/  _.-~^~-,_    *    *     '-,",
+    "      | |____| |    /         \\                 '-,",
+    "  ____|_|____|_|___/   _   _   \\___________________'-",
+    " /                                                   \\",
+    "|   *    *    * [ by lemito (@lemit1) ]  *    *    *  |",
+    " \\___________________________________________________/",
+    "   \\_\\___________________________________________/_/",
+    "       \\_\\                                   /_/"
+  ].join("\n");
+
+  const creditLine = "Thanks for contributors on GitHub:\nDanielSnadon\noryce";
+
+  console.log(
+    `%c${sleighArt}\n%c${creditLine}`,
+    "color: #ff4d4d; font-family: monospace; line-height: 1.2;",
+    "color: #6ee7b7; font-family: monospace; font-weight: bold; padding-top: 4px;"
+  );
+})();</script>
+</head><body><a class="skip-link" href="#main">К содержимому</a>{{template "header" .}}<main id="main">{{if eq .Page "home"}}{{template "home" .}}{{else if eq .Page "login"}}{{template "login" .}}{{else if eq .Page "register"}}{{template "register" .}}{{else if eq .Page "game"}}{{template "game" .}}{{else}}{{template "not-found" .}}{{end}}</main></body></html>{{end}}
