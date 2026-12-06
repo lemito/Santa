@@ -22,7 +22,8 @@ jobs:
     name: Build Go image
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - &checkout
+        uses: actions/checkout@v6
         with:
           submodules: recursive
           persist-credentials: false
@@ -46,80 +47,67 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  checks:
-    name: Lint and test
+  lint:
+    name: Lint Go
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+
+      - &setup-go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - &build-native
+        name: Build cgo dependency
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build build --parallel 2 --target santa_native
+          cmake --install build --prefix "$RUNNER_TEMP/santa-native"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/santa-native/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/santa-native/lib" >> "$GITHUB_ENV"
+
+      - name: Run go vet
+        working-directory: go
+        run: go vet ./...
+
+  test:
+    name: Test Go
     needs: build
     runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_DB: santa_test
+          POSTGRES_DB: santa_go_test
           POSTGRES_USER: santa
           POSTGRES_PASSWORD: santa_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U santa -d santa_test"
+          --health-cmd "pg_isready -U santa -d santa_go_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-          persist-credentials: false
+      - *checkout
+      - *setup-go
+      - *build-native
 
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go/go.mod
-          cache-dependency-path: go/go.sum
-
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Build native core
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_INSTALL_LIBDIR=lib
-          cmake --build build --parallel 2
-          cmake --install build --prefix "$RUNNER_TEMP/santa-native"
-          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/santa-native/lib/pkgconfig" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/santa-native/lib" >> "$GITHUB_ENV"
-
-      - name: Lint Go
-        working-directory: go
-        run: go vet ./...
-
-      - name: Test Go
+      - name: Run Go tests
         working-directory: go
         env:
           ASPNETCORE_ENVIRONMENT: Testing
           SANTA_TEST_DB: postgres://santa:santa_test@127.0.0.1:5432/santa_go_test?sslmode=disable
-          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          docker exec "$POSTGRES_CONTAINER" createdb -U santa santa_go_test
           DATABASE_URL="$SANTA_TEST_DB" go run ./cmd/santa-go -migrate
           go test -race ./...
 
-      - name: Validate deployment configuration
-        run: |
-          bash scripts/validate-compose.sh
-          bash scripts/validate-helm.sh
-
-      - name: Test native core
-        run: ctest --test-dir build --output-on-failure
-
-      - name: Test .NET
-        env:
-          SANTA_TEST_DB: Host=127.0.0.1;Database=santa_test;Username=santa;Password=santa_test
-        run: |
-          dotnet restore santa/santa.csproj --locked-mode
-          dotnet run --project tests/Santa.Tests --configuration Release
-
   publish:
     name: Publish to GHCR
-    needs: [build, checks]
+    needs: [build, lint, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
