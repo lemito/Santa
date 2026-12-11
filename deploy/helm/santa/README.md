@@ -67,3 +67,27 @@ kubectl -n santa get secret santa-tls
 For external PostgreSQL, add `--set postgres.enabled=false --set database.existingSecret=external-db` to the final Santa Helm command in `deploy/install.sh` and do not put a database password in the command line, README, or values file.
 
 For an existing Ingress controller or issuer, set `ingress.className`, set `certManager.createIssuer=false`, and point `certManager.issuerRef` to the pre-created issuer.
+
+## Release with gift graph migration 0003
+
+1. Take a PostgreSQL backup and restore it to a separate instance. Run the new
+   Santa image with `--migrate` against the restored instance. Compare existing
+   rows before and after, then rerun the migration to check it is repeatable.
+2. Run the new image once with `--migrate` against production before upgrading
+   the app. Use a standalone Job with the same database Secret and environment
+   as the chart's migration Job. Wait for successful completion and verify that
+   `0003_game_gift_graphs.sql` is recorded in `SantaGoSchemaMigrations`. The
+   chart's post-upgrade hook runs after the deployment changes.
+3. Before switching versions, pause POST requests to both
+   `/actions/{id}/close` and `/api/games/{id}/close` at the ingress and drain
+   any in-flight close requests. If the gateway cannot pause both routes,
+   take the old application replicas out of service and wait for them to
+   terminate before switching. Keep PostgreSQL running.
+4. Upgrade the application and confirm the rollout has replaced every old
+   replica. Check `/health/ready`, restore close traffic, and close a test game
+   to verify its visibility setting. Check the HTTP status and application
+   logs for `game_close_failed` and `gift_graph_read_failed` during the smoke test.
+5. If rolling back, pause close requests during the switch and restore the
+   previous application version. Keep `GameGiftGraphs` and its migration
+   ledger entry so saved snapshots are available when the new version returns.
+   Keep close traffic paused until a version that saves snapshots is in service.
