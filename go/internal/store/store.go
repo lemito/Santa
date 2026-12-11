@@ -295,17 +295,6 @@ func (s *Store) Commit(ctx context.Context, actor uuid.UUID, snap *Snapshot, ver
 	}
 	return tx.Commit()
 }
-func (s *Store) Close(ctx context.Context, actor, id uuid.UUID) error {
-	r, e := s.DB.ExecContext(ctx, `UPDATE "Games" SET "State"='Closed' WHERE "Id"=$1 AND "OwnerId"=$2 AND "State"='Published'`, id, actor)
-	if e != nil {
-		return e
-	}
-	n, _ := r.RowsAffected()
-	if n == 0 {
-		return ErrConflict
-	}
-	return nil
-}
 func (s *Store) Recipient(ctx context.Context, actor, id uuid.UUID) (string, string, string, error) {
 	var name, email, message string
 	e := s.DB.QueryRowContext(ctx, `SELECT u."DisplayName",u."Email",p."SantaMessage" FROM "Assignments" a JOIN "Games" g ON g."Id"=a."GameId" JOIN "AspNetUsers" u ON u."Id"=a."ReceiverId" JOIN "Participants" p ON p."GameId"=a."GameId" AND p."AccountId"=a."ReceiverId" WHERE a."GameId"=$1 AND a."GiverId"=$2 AND g."State"='Published'`, id, actor).Scan(&name, &email, &message)

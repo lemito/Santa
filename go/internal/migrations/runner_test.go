@@ -5,28 +5,44 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
-func TestRunIsRepeatableAndDetectsChecksumDrift(t *testing.T) {
+func isolatedMigrationDB(t *testing.T, ctx context.Context) *sql.DB {
+	t.Helper()
 	connection := os.Getenv("SANTA_TEST_DB")
 	if connection == "" {
 		t.Skip("SANTA_TEST_DB is not set")
 	}
-	db, err := sql.Open("pgx", connection)
+	cfg, err := pgx.ParseConfig(connection)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	admin := stdlib.OpenDB(*cfg)
+	t.Cleanup(func() { admin.Close() })
+	schema := "gift_graph_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := admin.ExecContext(ctx, "DROP SCHEMA "+schema+" CASCADE"); err != nil {
+			t.Error(err)
+		}
+	})
+	cfg.RuntimeParams["search_path"] = schema
+	db := stdlib.OpenDB(*cfg)
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func TestRunIsRepeatableAndDetectsChecksumDrift(t *testing.T) {
 	ctx := context.Background()
-	if err := db.PingContext(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS "SantaGoMigrationProbe" CASCADE; DROP TABLE IF EXISTS "SantaGoSchemaMigrations"`); err != nil {
-		t.Fatal(err)
-	}
+	db := isolatedMigrationDB(t, ctx)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "0000_probe.sql"), []byte(`CREATE TABLE "SantaGoMigrationProbe" ("Id" integer PRIMARY KEY);`), 0600); err != nil {
 		t.Fatal(err)

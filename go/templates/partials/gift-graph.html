@@ -1,0 +1,26 @@
+{{define "gift-graph"}}
+<section class="panel gift-graph" aria-labelledby="gift-graph-title">
+  <div class="gift-graph-heading">
+    <div>
+      <h2 id="gift-graph-title">Схема подарков</h2>
+      <p class="hint">Стрелка идёт от дарителя к получателю.</p>
+    </div>
+    <div class="gift-graph-tools" role="group" aria-label="Масштаб схемы" hidden>
+      <button class="secondary compact" type="button" data-zoom="-1" aria-label="Уменьшить">−</button>
+      <button class="secondary compact" type="button" data-zoom="0" aria-label="Сбросить масштаб">100%</button>
+      <button class="secondary compact" type="button" data-zoom="1" aria-label="Увеличить">+</button>
+    </div>
+  </div>
+  <div class="gift-graph-window" tabindex="0" role="region" aria-label="Схема подарков с прокруткой" hidden>
+    <div class="gift-graph-sheet" aria-hidden="true"></div>
+  </div>
+  <details class="gift-graph-list">
+    <summary>Список «кто → кому»</summary>
+    {{range .}}<ul data-gift-cycle>
+      {{range .}}<li><span data-giver="{{.Giver.ID}}">{{.Giver.Label}}</span> → <span data-recipient="{{.Recipient.ID}}">{{.Recipient.Label}}</span></li>{{end}}
+    </ul>{{end}}
+  </details>
+</section>
+<script defer src="/static/vendor/svg-3.2.6.min.js"></script>
+<script defer src="/static/gift-graph.js"></script>
+{{end}}

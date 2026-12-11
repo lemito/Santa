@@ -51,6 +51,92 @@ async function reviewPage(name) {
         }
     }
 }
+async function reviewGiftGraph() {
+    const suffix = randomUUID().slice(0, 8);
+    const emails = Array.from({length: 5}, (_, i) => `gift-${suffix}-${i}@example.test`);
+    const names = ['Александра Мирославовна Северцева', 'Миша', 'Вера Леднёва', 'Миша', 'Лида Полярная'];
+    for (let i = 0; i < emails.length; i++) {
+        await navigate('/register');
+        await form('/account/register', {
+            email: emails[i], displayName: names[i], password: 'Browser-Gift-Password42!',
+        }, 'Новая игра');
+        if (i < emails.length - 1) await form('/account/logout', {}, 'Создать аккаунт');
+    }
+
+    await form('/actions/create', {title: 'Подарки под ёлкой'}, 'Участники и исключения');
+    const gamePath = new URL(await evaluate('location.href')).pathname;
+    const actions = gamePath.replace('/games/', '/actions/');
+    // Prohibit every connection between the groups to produce a triple and a pair.
+    const exclusions = emails.slice(0, 3).flatMap(a => emails.slice(3).map(b => a + ', ' + b));
+    await form(actions + '/configure', {emails: emails.join('\n'), exclusions: exclusions.join('\n')}, 'Участники и исключения');
+    await form(actions + '/publish', {}, 'Ваш подопечный');
+    if (!await evaluate(`document.querySelector('[name="visibility"]:checked')?.value === 'owner' &&
+        !document.querySelector('.gift-graph')`)) throw new Error('Invalid default visibility or graph before close');
+    await form(actions + '/close', {visibility: 'participants'}, 'Схема подарков');
+    await until(() => evaluate('document.querySelectorAll(".gift-cycle").length === 2'));
+
+    const problems = await evaluate(`(() => {
+        const routes = [...document.querySelectorAll('.gift-cycle path[data-from]')];
+        const lists = [...document.querySelectorAll('[data-gift-cycle]')];
+        const transfers = [...document.querySelectorAll('[data-gift-cycle] li')].map(li =>
+            [li.querySelector('[data-giver]').dataset.giver, li.querySelector('[data-recipient]').dataset.recipient]);
+        const errors = [];
+        if (lists.map(x => x.children.length).sort().join() !== '2,3') errors.push('cycle sizes');
+        if (routes.length !== transfers.length || transfers.some(([from, to]) =>
+            !routes.some(route => route.dataset.from === from && route.dataset.to === to &&
+                getComputedStyle(route).markerEnd !== 'none'))) errors.push('edge direction');
+        if (new Set([...document.querySelectorAll('.gift-node')].map(x => x.textContent)).size !== 5) errors.push('duplicate labels');
+        if (document.documentElement.outerHTML.includes('@example.test')) errors.push('email in closed HTML');
+        return errors;
+    })()`);
+    if (problems.length) throw new Error('Gift graph: ' + problems.join(', '));
+
+    for (const width of [360, 390, 768, 1440]) {
+        await call('Emulation.setDeviceMetricsOverride', {width, height: 900, deviceScaleFactor: 1, mobile: width < 600});
+        if (!await evaluate(`document.documentElement.scrollWidth <= innerWidth &&
+            [...document.querySelectorAll('.gift-node')].every(node => node.scrollHeight <= node.clientHeight &&
+                node.scrollWidth <= node.clientWidth)`)) throw new Error('Gift graph overflow at ' + width);
+        const shot = await call('Page.captureScreenshot', {format: 'png', captureBeyondViewport: true});
+        await writeFile(`${screenshotDir}/gift-graph-${width}.png`, Buffer.from(shot.data, 'base64'));
+    }
+
+    const key = async (key, windowsVirtualKeyCode, text) => {
+        await call('Input.dispatchKeyEvent', {type: 'keyDown', key, windowsVirtualKeyCode, text});
+        await call('Input.dispatchKeyEvent', {type: 'keyUp', key, windowsVirtualKeyCode});
+    };
+    await call('Emulation.setDeviceMetricsOverride', {width: 390, height: 900, deviceScaleFactor: 1, mobile: true});
+    await evaluate(`document.querySelector('[data-zoom="1"]').focus()`);
+    await key('Enter', 13, '\r');
+    if (!await evaluate(`document.querySelector('[data-zoom="0"]').textContent === '125%'`)) throw new Error('Keyboard zoom failed');
+    await key('Tab', 9);
+    if (!await evaluate('document.activeElement.matches(".gift-graph-window")')) throw new Error('Cannot tab to the gift graph');
+    await key('ArrowRight', 39);
+    await until(() => evaluate('document.activeElement.scrollLeft > 0'));
+    if (!await evaluate('document.documentElement.scrollWidth <= innerWidth')) throw new Error('Zoom overflow outside viewport');
+
+    await call('Emulation.setScriptExecutionDisabled', {value: true});
+    await call('Page.reload');
+    await until(() => evaluate('document.querySelector(".gift-graph-window")?.hidden === true && document.readyState === "complete"'));
+    await evaluate('document.querySelector(".gift-graph-list summary").focus()');
+    await key('Enter', 13, '\r');
+    if (!await evaluate('document.querySelector(".gift-graph-list").open && document.querySelectorAll("[data-giver]").length === 5')) {
+        throw new Error('Keyboard list without JavaScript failed');
+    }
+    await call('Emulation.setScriptExecutionDisabled', {value: false});
+
+    await call('Network.enable');
+    await call('Network.setBlockedURLs', {urls: ['*/static/vendor/svg-3.2.6.min.js']});
+    try {
+        await call('Page.reload', {ignoreCache: true});
+        await until(() => evaluate(`document.readyState === 'complete' &&
+            typeof window.SVG === 'undefined' && document.querySelector('.gift-graph-window').hidden &&
+            document.querySelector('.gift-graph-list').open && document.querySelectorAll('[data-giver]').length === 5`));
+    } finally {
+        await call('Network.setBlockedURLs', {urls: []});
+    }
+    console.log('PASS: closed game gift graph at 360/390/768/1440, directions, labels, keyboard, and list with JavaScript or SVG.js unavailable');
+}
+
 const suffix=randomUUID().slice(0,8);
 const emails=[`browser-${suffix}-a@example.test`,`browser-${suffix}-b@example.test`];
 const password='Browser-Gift-Password42!';
@@ -93,4 +179,7 @@ await navigate('/login?error=login_failed');await reviewPage('login-error');
 await navigate('/not-found');await reviewPage('not-found');
 await navigate('/Error');await reviewPage('error');
 console.log('PASS: responsive pages at 360/390/768/1440, labels, images, disabled draw, screenshots;  real browser forms, registration/login/logout, saved roster, draw, two private recipients, mobile width');
+if (await evaluate(`fetch('/health/ready').then(res => res.headers.get('X-Santa-Backend') === 'go')`)) {
+    await reviewGiftGraph();
+}
 ws.close();

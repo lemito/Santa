@@ -1,5 +1,7 @@
 {{define "game"}}
 <header class="page-heading"><span class="status {{if eq .State "Published"}}status-published{{else if eq .State "Closed"}}status-closed{{end}}">{{if eq .State "Draft"}}Черновик{{else if eq .State "Published"}}Идёт{{else}}Завершена{{end}}</span><h1>{{.Title}}</h1></header>
+{{if .CloseFailed}}<p role="alert">Завершить игру не удалось. Проверьте текущий статус игры.</p>{{end}}
+{{if .GiftCycles}}{{template "gift-graph" .GiftCycles}}{{else if .GiftGraphUnavailable}}<p role="status">Схема подарков недоступна.</p>{{end}}
 
 {{if and .Game.Owner (eq .State "Draft")}}
 <div class="game-workspace">
@@ -8,7 +10,11 @@
 </div>
 {{end}}
 
-{{if and .Game.Owner (eq .State "Published")}}<form class="close-form" method="post" action="/actions/{{.Game.ID}}/close"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><button class="finish-button" type="submit">Завершить игру</button></form>{{end}}
+{{if and .Game.Owner (eq .State "Published")}}<form class="close-form" method="post" action="/actions/{{.Game.ID}}/close"><input type="hidden" name="csrfToken" value="{{.CSRF}}"><fieldset class="close-visibility">
+  <legend>Кто увидит схему подарков</legend>
+  <label><input type="radio" name="visibility" value="owner" checked>Только я</label>
+  <label><input type="radio" name="visibility" value="participants">Я и участники игры</label>
+</fieldset><button class="finish-button" type="submit">Завершить игру</button></form>{{end}}
 
 {{if or .HasRecipient .CanMessageRecipient .CanMessageSanta .HasMessageFromSanta}}
 <div class="role-tabs">
@@ -60,6 +66,6 @@
   </div>
   {{end}}
 </div>
-{{else if eq .State "Draft"}}<p>Ваш результат появится после жеребьёвки.</p>{{else if eq .State "Closed"}}<p>Игра завершена, доступ к результату закрыт.</p>{{end}}
+{{else if eq .State "Draft"}}<p>Ваш результат появится после жеребьёвки.</p>{{else if and (eq .State "Closed") (not .GiftCycles) (not .GiftGraphUnavailable)}}<p>Игра завершена, доступ к результату закрыт.</p>{{end}}
 
 {{end}}

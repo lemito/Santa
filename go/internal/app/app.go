@@ -73,7 +73,8 @@ type Store interface {
 	Configure(context.Context, uuid.UUID, uuid.UUID, ConfigurationInput) error
 	Capture(context.Context, uuid.UUID, uuid.UUID, PublishInput) (*Snapshot, error)
 	Commit(context.Context, uuid.UUID, PublishInput, Snapshot, map[uuid.UUID]uuid.UUID) error
-	Close(context.Context, uuid.UUID, uuid.UUID) error
+	Close(context.Context, uuid.UUID, uuid.UUID, GiftGraphVisibility) error
+	GiftGraph(context.Context, uuid.UUID, uuid.UUID) (GiftCycles, error)
 	MyAssignment(context.Context, uuid.UUID, uuid.UUID) (RecipientView, error)
 	MyMessage(context.Context, uuid.UUID, uuid.UUID) (MessageView, error)
 	SetMessage(context.Context, uuid.UUID, uuid.UUID, string) error
@@ -108,8 +109,17 @@ func (s Service) Configuration(ctx context.Context, actor, id uuid.UUID) (Config
 func (s Service) Configure(ctx context.Context, actor, id uuid.UUID, in ConfigurationInput) error {
 	return s.Store.Configure(ctx, actor, id, in)
 }
-func (s Service) Close(ctx context.Context, actor, id uuid.UUID) error {
-	return s.Store.Close(ctx, actor, id)
+func (s Service) Close(ctx context.Context, actor, id uuid.UUID, visibility GiftGraphVisibility) error {
+	if visibility == "" {
+		visibility = GiftGraphOwner
+	}
+	if visibility != GiftGraphOwner && visibility != GiftGraphParticipants {
+		return ErrValidation
+	}
+	return s.Store.Close(ctx, actor, id, visibility)
+}
+func (s Service) GiftGraph(ctx context.Context, actor, id uuid.UUID) (GiftCycles, error) {
+	return s.Store.GiftGraph(ctx, actor, id)
 }
 func (s Service) MyAssignment(ctx context.Context, actor, id uuid.UUID) (RecipientView, error) {
 	return s.Store.MyAssignment(ctx, actor, id)

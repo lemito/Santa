@@ -136,7 +136,7 @@ func (a AppAdapter) Publish(ctx context.Context, u *User, id string, in PublishR
 	}
 	return appError(a.Service.Publish(ctx, actor, gid, app.PublishInput{Version: in.Version, RequestKey: key}))
 }
-func (a AppAdapter) Close(ctx context.Context, u *User, id string) error {
+func (a AppAdapter) Close(ctx context.Context, u *User, id string, visibility app.GiftGraphVisibility) error {
 	actor, e := a.actor(u)
 	gid, e2 := uuid.Parse(id)
 	if e != nil {
@@ -145,7 +145,15 @@ func (a AppAdapter) Close(ctx context.Context, u *User, id string) error {
 	if e2 != nil {
 		return ErrNotFound
 	}
-	return appError(a.Service.Close(ctx, actor, gid))
+	return appError(a.Service.Close(ctx, actor, gid, visibility))
+}
+func (a AppAdapter) GiftGraph(ctx context.Context, u *User, id string) (app.GiftCycles, error) {
+	actor, gid, err := a.ids(u, id)
+	if err != nil {
+		return nil, err
+	}
+	graph, err := a.Service.GiftGraph(ctx, actor, gid)
+	return graph, appError(err)
 }
 func (a AppAdapter) Assignment(ctx context.Context, u *User, id string) (Recipient, error) {
 	actor, e := a.actor(u)

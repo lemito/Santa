@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lemito/Santa/go/internal/app"
 	"go.uber.org/zap"
 )
 
@@ -72,7 +73,8 @@ type GameService interface {
 	Create(context.Context, *User, string) (string, error)
 	Configure(context.Context, *User, string, Configuration, int64) error
 	Publish(context.Context, *User, string, PublishRequest) error
-	Close(context.Context, *User, string) error
+	Close(context.Context, *User, string, app.GiftGraphVisibility) error
+	GiftGraph(context.Context, *User, string) (app.GiftCycles, error)
 	Assignment(context.Context, *User, string) (Recipient, error)
 	MyMessage(context.Context, *User, string) (Message, error)
 	SetMessage(context.Context, *User, string, string) error

@@ -87,7 +87,11 @@ func TestProductionHTTPPath(t *testing.T) {
 		}
 		clients[i] = &http.Client{Jar: jar}
 		emails[i] = fmt.Sprintf("e2e-%s-%d@example.test", uuid.NewString(), i)
-		registerE2E(t, clients[i], httpServer.URL, emails[i], fmt.Sprintf("Guest %d", i), password)
+		name := fmt.Sprintf("Guest %d", i)
+		if i == 1 {
+			name = "My private email: secret-name@example.test"
+		}
+		registerE2E(t, clients[i], httpServer.URL, emails[i], name, password)
 	}
 
 	owner := clients[0]
@@ -166,7 +170,15 @@ func TestProductionHTTPPath(t *testing.T) {
 			t.Fatalf("recipient message[%d] status=%d body=%s", i, status, body)
 		}
 	}
+	page := httpServer.URL + "/games/" + created.ID
+	checkGiftPage(t, owner, page, http.StatusOK, false)
+	checkGiftPage(t, clients[1], page, http.StatusOK, false)
+
 	csrf = sessionCSRF(t, owner, httpServer.URL)
+	status, body = jsonRequest(t, owner, path+"/close", http.MethodPost, csrf, map[string]string{"visibility": "public"})
+	if status != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid visibility status=%d body=%s", status, body)
+	}
 	status, body = jsonRequest(t, owner, path+"/close", http.MethodPost, csrf, nil)
 	if status != http.StatusOK {
 		t.Fatalf("close status=%d body=%s", status, body)
@@ -174,6 +186,129 @@ func TestProductionHTTPPath(t *testing.T) {
 	status, _ = jsonRequest(t, clients[1], path+"/my-assignment", http.MethodGet, "", nil)
 	if status != http.StatusNotFound {
 		t.Fatalf("closed assignment status=%d, want 404", status)
+	}
+	checkGiftPage(t, owner, page, http.StatusOK, true)
+	checkGiftPage(t, clients[1], page, http.StatusOK, false)
+	checkGiftPage(t, clients[3], page, http.StatusNotFound, false)
+	checkGiftPage(t, anonymous, page, http.StatusSeeOther, false)
+	status, body = jsonRequest(t, owner, path, http.MethodGet, "", nil)
+	if status != http.StatusOK || strings.Contains(body, "Guest") || strings.Contains(body, "cycles") {
+		t.Fatalf("game JSON unexpectedly contains graph data: status=%d body=%s", status, body)
+	}
+
+	// Simulate a closed game carried over from before migration 0003.
+	legacy := uuid.NewString()
+	if _, err := db.ExecContext(ctx, `INSERT INTO "Games" ("Id","OwnerId","Title","State","Version")
+		SELECT $1,"OwnerId",'Legacy','Closed',1 FROM "Games" WHERE "Id"=$2`, legacy, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkGiftPage(t, owner, httpServer.URL+"/games/"+legacy, http.StatusOK, false)
+
+	status, body = jsonRequest(t, owner, httpServer.URL+"/api/games", http.MethodPost, csrf, map[string]string{"title": "Shared game"})
+	if status != http.StatusCreated {
+		t.Fatalf("create shared status=%d body=%s", status, body)
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil {
+		t.Fatal(err)
+	}
+	path = httpServer.URL + "/api/games/" + created.ID
+	status, body = jsonRequest(t, owner, path+"/configuration", http.MethodPut, csrf, map[string]any{"version": 1, "emails": emails[1:3]})
+	if status != http.StatusOK {
+		t.Fatalf("configure shared status=%d body=%s", status, body)
+	}
+	status, body = jsonRequest(t, owner, path+"/publish", http.MethodPost, csrf, map[string]any{"version": 2, "requestKey": uuid.NewString()})
+	if status != http.StatusOK {
+		t.Fatalf("publish shared status=%d body=%s", status, body)
+	}
+	status, body = jsonRequest(t, clients[1], path+"/close", http.MethodPost, sessionCSRF(t, clients[1], httpServer.URL), map[string]string{"visibility": "participants"})
+	if status != http.StatusConflict {
+		t.Fatalf("participant close status=%d body=%s", status, body)
+	}
+	closeAction := httpServer.URL + "/actions/" + created.ID + "/close"
+	form := url.Values{"csrfToken": {csrf}, "visibility": {"participants"}}
+	t.Run("failed close form", func(t *testing.T) {
+		_, err := db.ExecContext(ctx, `
+			CREATE FUNCTION fail_close_form() RETURNS trigger LANGUAGE plpgsql AS
+			$$ BEGIN RAISE EXCEPTION 'private-label@example.test'; END; $$;
+			CREATE TRIGGER fail_close_form BEFORE INSERT ON "GameGiftGraphs"
+			FOR EACH ROW EXECUTE FUNCTION fail_close_form()`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if _, err := db.ExecContext(ctx, `DROP TRIGGER fail_close_form ON "GameGiftGraphs"; DROP FUNCTION fail_close_form()`); err != nil {
+				t.Error(err)
+			}
+		})
+		res, err := owner.PostForm(closeAction, form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		html, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != http.StatusOK || res.Request.URL.Path != "/games/"+created.ID ||
+			res.Request.URL.RawQuery != "close=failed" || !strings.Contains(string(html), "Завершить игру не удалось") ||
+			strings.Contains(string(html), "private-label@example.test") {
+			t.Fatal("failed close should reload the game with a generic error and no database detail")
+		}
+	})
+	res, err := owner.PostForm(closeAction, form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	page = httpServer.URL + "/games/" + created.ID
+	for _, viewer := range []struct {
+		client  *http.Client
+		status  int
+		visible bool
+	}{
+		{owner, http.StatusOK, true},
+		{clients[1], http.StatusOK, true},
+		{clients[3], http.StatusNotFound, false},
+		{anonymous, http.StatusSeeOther, false},
+	} {
+		checkGiftPage(t, viewer.client, page, viewer.status, viewer.visible)
+	}
+	for _, snapshot := range []string{
+		`{"version":99,"cycles":[]}`,
+		`{"version":1,"cycles":[[{"id":1,"label":"One"},{"id":1,"label":"Two"}]]}`,
+		`{"version":1,"cycles":[[{"id":1,"label":"leak@example.test"},{"id":2,"label":"Two"}]]}`,
+	} {
+		if _, err := db.ExecContext(ctx, `UPDATE "GameGiftGraphs" SET "Snapshot"=$1 WHERE "GameId"=$2`, snapshot, created.ID); err != nil {
+			t.Fatal(err)
+		}
+		status, body := jsonRequest(t, owner, page, http.MethodGet, "", nil)
+		if status != http.StatusOK || !strings.Contains(body, "Схема подарков недоступна.") ||
+			!strings.Contains(body, "Shared game") || strings.Contains(body, "data-gift-cycle") || strings.Contains(body, "leak@example.test") {
+			t.Fatal("invalid snapshot should leave the closed game page available without graph data")
+		}
+	}
+}
+
+func checkGiftPage(t *testing.T, client *http.Client, url string, wantStatus int, visible bool) {
+	t.Helper()
+	noRedirect := *client
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := noRedirect.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(body)
+	if res.StatusCode != wantStatus || strings.Contains(html, "data-gift-cycle") != visible {
+		t.Fatalf("game HTML status=%d (want %d), expected graph=%v", res.StatusCode, wantStatus, visible)
+	}
+	if visible && (res.Header.Get("Cache-Control") != "no-store" || strings.Contains(html, "@example.test") ||
+		strings.Contains(html, "My private email") || !strings.Contains(html, "Участник · ")) {
+		t.Fatal("graph HTML contains an unsafe label or has an invalid cache policy")
 	}
 }
 

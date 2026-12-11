@@ -40,7 +40,12 @@ func (f *fakeStore) Commit(_ context.Context, _ uuid.UUID, _ PublishInput, _ Sna
 	f.committed = assignments
 	return nil
 }
-func (f *fakeStore) Close(context.Context, uuid.UUID, uuid.UUID) error { return f.err }
+func (f *fakeStore) GiftGraph(context.Context, uuid.UUID, uuid.UUID) (GiftCycles, error) {
+	return nil, nil
+}
+func (f *fakeStore) Close(context.Context, uuid.UUID, uuid.UUID, GiftGraphVisibility) error {
+	return f.err
+}
 func (f *fakeStore) MyAssignment(context.Context, uuid.UUID, uuid.UUID) (RecipientView, error) {
 	return RecipientView{}, f.err
 }
@@ -118,7 +123,7 @@ func TestServiceDelegatesStoreOperations(t *testing.T) {
 	if err := svc.Configure(ctx, actor, game, ConfigurationInput{}); err != errWant {
 		t.Fatal(err)
 	}
-	if err := svc.Close(ctx, actor, game); err != errWant {
+	if err := svc.Close(ctx, actor, game, ""); err != errWant {
 		t.Fatal(err)
 	}
 	if _, err := svc.MyAssignment(ctx, actor, game); err != errWant {

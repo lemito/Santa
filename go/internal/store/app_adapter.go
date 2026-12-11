@@ -99,9 +99,6 @@ func (a AppStore) Capture(ctx context.Context, actor, id uuid.UUID, in app.Publi
 func (a AppStore) Commit(ctx context.Context, actor uuid.UUID, in app.PublishInput, s app.Snapshot, assign map[uuid.UUID]uuid.UUID) error {
 	return a.Store.Commit(ctx, actor, &Snapshot{Game: Game{ID: s.GameID, Version: s.Version}, Participants: s.Input.Participants}, in.Version, in.RequestKey, assign)
 }
-func (a AppStore) Close(ctx context.Context, actor, id uuid.UUID) error {
-	return a.Store.Close(ctx, actor, id)
-}
 func (a AppStore) MyAssignment(ctx context.Context, actor, id uuid.UUID) (app.RecipientView, error) {
 	n, e, m, er := a.Recipient(ctx, actor, id)
 	if er != nil {

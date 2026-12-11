@@ -308,3 +308,37 @@ h1:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 }
+
+.close-visibility { min-inline-size: 0; margin: 0 0 14px; padding: 8px 14px; border: 1px solid var(--rule); }
+.close-visibility legend { padding-inline: 5px; font-size: 14px; font-weight: 650; }
+.close-visibility label { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; cursor: pointer; }
+.close-visibility input { width: auto; margin: 0; accent-color: var(--pine); }
+
+.gift-graph-heading { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+.gift-graph-heading h2 { margin-bottom: 5px; color: var(--pine); }
+.gift-graph-heading p { margin: 0; }
+.gift-graph-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.gift-graph-tools[hidden], .gift-graph-window[hidden] { display: none; }
+.gift-graph-tools button { min-width: 44px; padding-inline: 10px; }
+.gift-graph-window { overflow: auto; max-height: 580px; border: 1px solid var(--rule); background: #f9f1df; }
+.gift-graph-window:focus-visible, .gift-graph-list summary:focus-visible { outline: 3px solid var(--berry); outline-offset: 3px; }
+.gift-graph-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: var(--graph-width, 100%); }
+.gift-cycle { display: grid; align-content: start; justify-items: center; padding: 18px 8px 12px; margin: 0; border: 1px dashed var(--rule); }
+.gift-cycle figcaption { width: 100%; max-width: 390px; padding-inline: 5px; font-size: 15px; font-weight: 700; color: var(--pine); }
+.gift-cycle:only-child { grid-column: 1 / -1; }
+.gift-cycle-pair figcaption { color: var(--berry); }
+.gift-cycle svg { display: block; width: 100%; max-width: calc(390px * var(--graph-zoom, 1)); height: auto; }
+.gift-node { display: grid; place-items: center; min-height: 42px; padding: 6px; background: var(--sheet); border: 1.3px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); text-align: center; overflow-wrap: anywhere; font-size: 13px; font-weight: 650; line-height: 1.16; }
+.gift-graph-list { margin-top: 20px; }
+.gift-graph-list summary { width: fit-content; color: var(--pine); cursor: pointer; font-weight: 650; }
+.gift-graph-list ul { margin-block: 10px 0; padding-left: 1.3em; }
+.gift-graph-list li { overflow-wrap: anywhere; margin-bottom: 6px; }
+
+@media (max-width: 700px) {
+    .gift-graph-sheet { grid-template-columns: minmax(0, 1fr); }
+    .gift-graph-window { max-height: 640px; }
+}
+
+@media (max-width: 560px) {
+    .gift-graph { padding-inline: 12px; }
+}

@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lemito/Santa/go/internal/app"
 	"go.uber.org/zap"
 )
 
@@ -491,7 +493,14 @@ func (s *Server) games(w http.ResponseWriter, r *http.Request) {
 				writeError(w, 403, "csrf")
 				return
 			}
-			if err := s.Games.Close(r.Context(), u, id); err != nil {
+			var in struct {
+				Visibility app.GiftGraphVisibility `json:"visibility"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+				writeError(w, 422, "invalid_json")
+				return
+			}
+			if err := s.closeGame(r.Context(), u, id, in.Visibility); err != nil {
 				writeErr(w, err)
 				return
 			}
@@ -561,8 +570,9 @@ func (s *Server) actions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "close":
-		if e := s.Games.Close(r.Context(), u, id); e != nil {
-			redirectErr(w, r, e.Error())
+		visibility := app.GiftGraphVisibility(r.FormValue("visibility"))
+		if err := s.closeGame(r.Context(), u, id, visibility); err != nil {
+			http.Redirect(w, r, "/games/"+url.PathEscape(id)+"?close=failed", http.StatusSeeOther)
 			return
 		}
 	case "configure":
@@ -633,6 +643,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Game"] = g
 		data["Title"], data["State"] = g.Title, g.State
+		data["CloseFailed"] = g.Owner && r.URL.Query().Get("close") == "failed"
 		data["RequestKey"] = uuid.NewString()
 		if g.Owner && g.State == "Draft" {
 			if cfg, e := s.Games.Configuration(r.Context(), u, id); e == nil {
@@ -650,7 +661,17 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 				data["Configuration"], data["Emails"], data["Exclusions"] = cfg, emails.String(), exclusions.String()
 			}
 		}
-		if g.State != "Closed" {
+		if g.State == "Closed" {
+			cycles, err := s.Games.GiftGraph(r.Context(), u, id)
+			if err != nil {
+				if s.Logger != nil {
+					s.Logger.Warn("gift_graph_read_failed", zap.String("request_id", requestIDFromContext(r.Context())))
+				}
+				data["GiftGraphUnavailable"] = true
+			} else {
+				data["GiftCycles"] = giftTransfers(cycles)
+			}
+		} else {
 			if m, e := s.Games.MyMessage(r.Context(), u, id); e == nil {
 				data["MessageToSanta"], data["CanMessageSanta"] = m, true
 			}

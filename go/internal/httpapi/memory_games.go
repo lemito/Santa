@@ -4,6 +4,8 @@ import (
 	"context"
 	"strconv"
 	"sync"
+
+	"github.com/lemito/Santa/go/internal/app"
 )
 
 type MemoryGames struct {
@@ -73,12 +75,18 @@ func (g *MemoryGames) Publish(_ context.Context, _ *User, id string, _ PublishRe
 	g.games[id] = v
 	return nil
 }
-func (g *MemoryGames) Close(_ context.Context, _ *User, id string) error {
+func (g *MemoryGames) GiftGraph(context.Context, *User, string) (app.GiftCycles, error) {
+	return nil, nil
+}
+func (g *MemoryGames) Close(_ context.Context, _ *User, id string, visibility app.GiftGraphVisibility) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	v, ok := g.games[id]
 	if !ok {
 		return ErrNotFound
+	}
+	if visibility != "" && visibility != app.GiftGraphOwner && visibility != app.GiftGraphParticipants {
+		return ErrValidation
 	}
 	v.State = "Closed"
 	g.games[id] = v

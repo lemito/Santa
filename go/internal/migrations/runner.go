@@ -21,11 +21,15 @@ func Run(ctx context.Context, db *sql.DB, dir string) error {
 		return fmt.Errorf("database migrations not found in %s", dir)
 	}
 	sort.Strings(files)
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// Serialize the ledger check and migration writes across release jobs.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('santa-go:migrations'), 1)`); err != nil {
+		return fmt.Errorf("acquire migration lock: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS "SantaGoSchemaMigrations" ("Name" text PRIMARY KEY, "Checksum" text NOT NULL, "AppliedAt" timestamptz NOT NULL DEFAULT NOW())`); err != nil {
 		return err
 	}

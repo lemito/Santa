@@ -36,7 +36,10 @@ func (s *delegationStore) Configure(context.Context, uuid.UUID, uuid.UUID, Confi
 	s.record("Configure")
 	return s.err
 }
-func (s *delegationStore) Close(context.Context, uuid.UUID, uuid.UUID) error {
+func (s *delegationStore) GiftGraph(context.Context, uuid.UUID, uuid.UUID) (GiftCycles, error) {
+	return nil, nil
+}
+func (s *delegationStore) Close(context.Context, uuid.UUID, uuid.UUID, GiftGraphVisibility) error {
 	s.record("Close")
 	return s.err
 }
@@ -85,7 +88,7 @@ func TestServiceDelegatesAllStoreOperations(t *testing.T) {
 	if err := svc.Configure(ctx, actor, game, ConfigurationInput{Version: 4}); !errors.Is(err, want) {
 		t.Fatal(err)
 	}
-	if err := svc.Close(ctx, actor, game); !errors.Is(err, want) {
+	if err := svc.Close(ctx, actor, game, ""); !errors.Is(err, want) {
 		t.Fatal(err)
 	}
 	if _, err := svc.MyAssignment(ctx, actor, game); !errors.Is(err, want) {
