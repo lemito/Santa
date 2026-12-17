@@ -78,7 +78,7 @@ jobs:
     name: Go Build
     needs: native_build
     runs-on: ubuntu-24.04
-    container: golang:1.23-bookworm
+    container: golang:1.27.5-bookworm
     steps:
       - &checkout
         uses: actions/checkout@v6

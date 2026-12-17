@@ -10,7 +10,7 @@ RUN cmake -S . -B /src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCM
     && cmake --install /src/build --prefix /out/native
 
 # Go Publish replaces this stage with the artifacts from Go Build.
-FROM golang:1.23-bookworm AS build
+FROM golang:1.27.5-bookworm AS build
 COPY --from=native /out/native /out/native
 WORKDIR /src/go
 COPY go ./

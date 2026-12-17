@@ -45,7 +45,7 @@ docker compose up -d
 
 ## Сборка без Docker
 
-Нужны Linux, C++20 compiler, CMake 3.20+, Go 1.23+ и PostgreSQL.
+Нужны Linux, C++20 compiler, CMake 3.20+, Go 1.27.5+ и PostgreSQL.
 
 ```bash
 git submodule update --init third_party/yasl

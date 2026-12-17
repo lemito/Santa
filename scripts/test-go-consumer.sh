@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 cat >"$work/go.mod" <<EOF
 module consumer
 
-go 1.23
+go 1.27.5
 
 require (
 	github.com/lemito/Santa/go v0.0.0
