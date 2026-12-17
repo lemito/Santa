@@ -175,27 +175,160 @@ jobs:
         run: |
           DATABASE_URL="$SANTA_TEST_DB" "$RUNNER_TEMP/santa-build/out/santa-go" -migrate
           # Integration tests share the single CI database; serialize packages.
-          go test -race -p 1 ./...
+          go test -race -p 1 -count=1 ./...
+          go test -race -p 1 -count=5 ./internal/store ./internal/migrations ./internal/httpapi
+
+  native_sanitizers:
+    name: Native Sanitizers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: ASan, UBSan and LeakSanitizer
+        env:
+          SANTA_DETECT_LEAKS: '1'
+        run: bash scripts/sanitizer.sh
+
+  validate_deployment:
+    name: Deployment Validation
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.0
+      - name: Validate Helm, Compose and frontend
+        run: |
+          bash scripts/validate-helm.sh
+          bash scripts/validate-compose.sh
+          bash scripts/validate-frontend.sh
+
+  go_security:
+    name: Go Vulnerability Scan
+    needs: go_build
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      # The scanner needs a supported SDK; binary mode checks the actual release toolchain.
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: go/go.sum
+      - *download-build
+      - *unpack-build
+      - name: Install scanner
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          mkdir -p artifacts/security
+      - name: Scan source call paths
+        working-directory: go
+        run: govulncheck ./... 2>&1 | tee ../artifacts/security/source.txt
+      - name: Scan release binary
+        if: ${{ !cancelled() }}
+        run: govulncheck -mode=binary "$RUNNER_TEMP/santa-build/out/santa-go" 2>&1 | tee artifacts/security/binary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-reports
+          overwrite: true
+          path: artifacts/security
+          if-no-files-found: warn
+          retention-days: 7
+
+  image_test:
+    name: Release Image E2E
+    needs: go_build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: santa_image_test
+          POSTGRES_USER: santa
+          POSTGRES_PASSWORD: santa_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U santa -d santa_image_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - *checkout
+      - *download-build
+      - *unpack-build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build release image from CI artifacts
+        run: |
+          docker buildx build --load --file go/Dockerfile --tag santa:ci \
+            --build-context "build=$RUNNER_TEMP/santa-build" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
+      - name: Start headless Chrome
+        run: |
+          google-chrome --headless --no-sandbox --disable-gpu \
+            --remote-debugging-port=9224 --user-data-dir="$RUNNER_TEMP/santa-chrome" \
+            about:blank > "$RUNNER_TEMP/chrome.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/chrome.pid"
+          for attempt in {1..60}; do
+            if curl --fail --silent http://127.0.0.1:9224/json/version >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/chrome.log"
+          exit 1
+      - name: Test real image, browser matrices, mutations, backup and security boundaries
+        env:
+          DATABASE_URL: postgres://santa:santa_test@127.0.0.1:5432/santa_image_test?sslmode=disable
+          SANTA_PG_CONTAINER: ${{ job.services.postgres.id }}
+          SANTA_PG_USER: santa
+          SANTA_PG_DATABASE: santa_image_test
+          SANTA_CI_IMAGE: santa:ci
+        run: bash scripts/ci-image-checks.sh
+      - name: Save tested release image
+        run: docker save santa:ci | gzip > artifacts/santa-image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-image
+          overwrite: true
+          path: artifacts/santa-image.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+      - name: Stop Chrome
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/chrome.pid" ]]; then kill "$(cat "$RUNNER_TEMP/chrome.pid")" || true; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-e2e-evidence
+          overwrite: true
+          path: |
+            artifacts/browser
+            artifacts/image.log
+            artifacts/security-image.log
+          if-no-files-found: warn
+          retention-days: 7
 
   go_publish:
     name: Go Publish
-    needs: [native_test, go_build, go_lint, go_test]
+    needs: [native_test, native_sanitizers, go_build, go_lint, go_test, go_security, validate_deployment, image_test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
-      - *checkout
-      - *download-build
-      - *unpack-build
-
-      - name: Build image
-        run: |
-          docker buildx build --load --file go/Dockerfile --tag santa:ci \
-            --build-context "build=$RUNNER_TEMP/santa-build" \
-            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" .
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-image
+          path: artifacts
+      - name: Load tested release image
+        run: gzip -dc artifacts/santa-image.tar.gz | docker load
 
       - name: Log in to GHCR
         env:

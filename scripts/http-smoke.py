@@ -8,6 +8,8 @@ import urllib.parse
 import urllib.error
 import uuid
 import os
+import concurrent.futures
+import time
 
 BASE = os.environ.get('SANTA_TEST_URL','http://127.0.0.1:5080')
 class Client:
@@ -110,6 +112,20 @@ assert a.request(path+'/my-assignment')[0]==404
 assert a.request(path+'/my-message',{'message':'too late'},method='PUT')[0]==409
 assert a.request(path+'/my-recipient-message',{'message':'too late'},method='PUT')[0]==409
 assert a.request(path+'/message-from-santa')[0]==404
+if os.environ.get('SANTA_GRAPH_LOAD') == '1':
+    expected_pairs = sorted((f'Guest {i}', f'Guest {emails.index(recipient)}') for i, recipient in enumerate(recipients))
+    def read_graph(_):
+        started = time.perf_counter()
+        with owner.opener.open(BASE + '/games/' + game, timeout=20) as response:
+            page = response.read().decode()
+            assert response.status == 200 and response.headers.get('Cache-Control') == 'no-store'
+            pairs = re.findall(r'<span data-giver="[0-9]+">([^<]+)</span> → <span data-recipient="[0-9]+">([^<]+)</span>', page)
+            assert sorted(pairs) == expected_pairs, 'Incomplete or changed graph under concurrent reads'
+            assert '@example.test' not in page, 'Private email in closed graph'
+        return time.perf_counter() - started
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool:
+        timings = sorted(pool.map(read_graph, range(100)))
+    print(f'PASS: 100 authenticated graph reads, 20 workers, exact assignments, no-store; p95={timings[94]:.3f}s')
 # Login/logout and form CSRF.
 status,page=owner.request('/')
 match=re.search(r'name="(__RequestVerificationToken|csrfToken)" value="([^"]+)"',page)

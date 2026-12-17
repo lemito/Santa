@@ -2,8 +2,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 const base = process.env.SANTA_TEST_URL ?? 'http://127.0.0.1:5080';
-const tabs = await (await fetch('http://127.0.0.1:9224/json')).json();
-const tab = tabs.find(t => t.type === 'page');
+const cdp = process.env.SANTA_CDP_URL ?? 'http://127.0.0.1:9224';
+const tab = await (await fetch(cdp + '/json/new?about:blank', {method: 'PUT'})).json();
 const ws = new WebSocket(tab.webSocketDebuggerUrl);
 await new Promise(resolve => ws.addEventListener('open',resolve,{once:true}));
 let next = 0; const pending = new Map();
@@ -17,10 +17,24 @@ async function until(predicate) {
     while(Date.now()<deadline) { if(await predicate())return;await new Promise(r=>setTimeout(r,100)); }
     throw new Error('Browser condition timed out: '+await evaluate('document.body.innerText'));
 }
-async function navigate(path) { await call('Page.navigate',{url:base+path});await until(()=>evaluate('document.readyState === "complete"')); }
+async function documentToken() {
+    const token = randomUUID();
+    await evaluate(`window.__santaDocumentToken = ${JSON.stringify(token)}`);
+    return token;
+}
+async function waitForDocument(token) {
+    await until(() => evaluate(`window.__santaDocumentToken !== ${JSON.stringify(token)} && document.readyState === 'complete'`));
+}
+async function navigate(path) {
+    const token = await documentToken();
+    const result = await call('Page.navigate', {url: base + path});
+    if (result.errorText) throw new Error('Navigation failed: ' + result.errorText);
+    await waitForDocument(token);
+}
 async function form(action,fields,expected) {
-    const before=await evaluate('location.href');
+    const token = await documentToken();
     await evaluate(`(() => {const form=document.querySelector('form[action="${action}"]');if(!form)throw new Error('Missing form');const fields=${JSON.stringify(fields)};for(const [key,value]of Object.entries(fields))form.elements.namedItem(key).value=value;form.requestSubmit();})()`);
+    await waitForDocument(token);
     await until(async()=>await evaluate(`document.readyState === 'complete' && document.body.innerText.includes(${JSON.stringify(expected)})`));
 }
 const screenshotDir = process.env.SANTA_SCREENSHOT_DIR ?? '/tmp/santa-ui';
@@ -51,6 +65,122 @@ async function reviewPage(name) {
         }
     }
 }
+// Real forms and personal assignments are the oracle, never injected graph fixtures.
+async function reviewGiftGraphMatrix() {
+    if (!await evaluate(`fetch('/health/ready').then(res => res.ok && res.headers.get('X-Santa-Backend') === 'go')`)) {
+        throw new Error('Gift graph matrix requires the Go server with PostgreSQL and native engine');
+    }
+    const extended = process.env.SANTA_GIFT_GRAPH_EXTENDED === '1';
+    const widths = extended ? [360, 1440] : [390, 1440];
+    const counts = extended ? [2, 12, 25] : [4, 5];
+    for (const width of widths) for (const count of counts) for (const restricted of [false, true]) {
+        if (extended && restricted !== (count > 2)) continue;
+        const label = `graph-${width}-${count}-${restricted ? 'restricted' : 'free'}`;
+        await call('Emulation.setDeviceMetricsOverride', {width, height: 900, deviceScaleFactor: 1, mobile: width < 600});
+        await navigate('/');
+        if (await evaluate(`!!document.querySelector('form[action="/account/logout"]')`)) {
+            await form('/account/logout', {}, 'Создать аккаунт');
+        }
+        const suffix = randomUUID().slice(0, 8);
+        const emails = Array.from({length: count}, (_, i) => `matrix-${suffix}-${i}@example.test`);
+        const names = emails.map((_, i) => extended && i === 0 ? 'Д'.repeat(46) + suffix : `Участник ${i} ${suffix}`);
+        const password = 'Browser-Gift-Password42!';
+        for (let i = 0; i < count; i++) {
+            await navigate('/register');
+            await form('/account/register', {email: emails[i], displayName: names[i], password}, 'Новая игра');
+            if (i < count - 1) await form('/account/logout', {}, 'Создать аккаунт');
+        }
+        const owner = count - 1;
+        await form('/actions/create', {title: label}, 'Участники и исключения');
+        const path = new URL(await evaluate('location.href')).pathname;
+        const actions = path.replace('/games/', '/actions/');
+        const exclusions = restricted ? [[0, 1], [1, 2]] : [];
+        await form(actions + '/configure', {
+            emails: emails.join('\n'),
+            exclusions: exclusions.map(([a, b]) => emails[a] + ', ' + emails[b]).join('\n'),
+        }, 'Участники и исключения');
+        await navigate(path);
+        const saved = await evaluate(`({emails: document.querySelector('[name="emails"]').value, exclusions: document.querySelector('[name="exclusions"]').value})`);
+        const lines = text => text.split('\n').map(line => line.trim()).filter(Boolean).sort();
+        const pairs = text => lines(text).map(line => line.split(',').map(email => email.trim()).sort().join(',')).sort();
+        if (JSON.stringify(lines(saved.emails)) !== JSON.stringify([...emails].sort()) ||
+            JSON.stringify(pairs(saved.exclusions)) !== JSON.stringify(exclusions.map(([a, b]) => [emails[a], emails[b]].sort().join(',')).sort())) {
+            throw new Error(label + ': saved configuration differs from requested participants or exclusions');
+        }
+        await form(actions + '/publish', {}, 'Ваш подопечный');
+        const expected = [];
+        // Read every participant's private result through their own authenticated UI.
+        for (const i of [owner, ...Array.from({length: owner}, (_, j) => j)]) {
+            if (i !== owner) {
+                await form('/account/logout', {}, 'Создать аккаунт');
+                await navigate('/login');
+                await form('/account/login', {email: emails[i], password}, 'Новая игра');
+                await navigate(path);
+            }
+            if (await evaluate(`!!document.querySelector('.gift-graph')`)) throw new Error(label + ': graph before close');
+            const recipient = await evaluate(`document.querySelector('.recipient-email')?.textContent.trim()`);
+            const to = emails.indexOf(recipient);
+            if (to < 0 || to === i || exclusions.some(([a, b]) => (a === i && b === to) || (b === i && a === to))) {
+                throw new Error(label + ': invalid private assignment for ' + i);
+            }
+            expected.push([names[i], names[to]]);
+        }
+        if (new Set(expected.map(pair => pair[1])).size !== count) throw new Error(label + ': not a bijection');
+        await form('/account/logout', {}, 'Создать аккаунт');
+        await navigate('/login');
+        await form('/account/login', {email: emails[owner], password}, 'Новая игра');
+        await navigate(path);
+        await form(actions + '/close', {visibility: 'participants'}, 'Схема подарков');
+        const sorted = pairs => pairs.map(pair => JSON.stringify(pair)).sort();
+        async function assertResult() {
+            await until(() => evaluate(`document.querySelectorAll('.gift-cycle path[data-from]').length === ${count}`));
+            const result = await evaluate(`(() => {
+                const entries = [...document.querySelectorAll('[data-gift-cycle] li')];
+                const labels = new Map(entries.map(li => [li.querySelector('[data-giver]').dataset.giver, li.querySelector('[data-giver]').textContent]));
+                return {
+                    list: entries.map(li => [li.querySelector('[data-giver]').textContent, li.querySelector('[data-recipient]').textContent]),
+                    arrows: [...document.querySelectorAll('.gift-cycle path[data-from]')].map(edge => [labels.get(edge.dataset.from), labels.get(edge.dataset.to)]),
+                    nodes: [...document.querySelectorAll('.gift-cycle [data-node]')].map(node => [labels.get(node.dataset.node), node.textContent]),
+                    geometry: [...document.querySelectorAll('.gift-cycle path[data-from]')].every(edge => {
+                        if (edge.getTotalLength() <= 0) return false;
+                        const nearest = distance => {
+                            const point = edge.getPointAtLength(distance);
+                            const screen = new DOMPoint(point.x, point.y).matrixTransform(edge.getScreenCTM());
+                            return [...document.querySelectorAll('[data-node]')].map(node => {
+                                const rect = node.getBoundingClientRect();
+                                const dx = Math.max(rect.left - screen.x, 0, screen.x - rect.right);
+                                const dy = Math.max(rect.top - screen.y, 0, screen.y - rect.bottom);
+                                return {id: node.dataset.node, distance: dx * dx + dy * dy};
+                            }).sort((a, b) => a.distance - b.distance)[0]?.id;
+                        };
+                        return nearest(0) === edge.dataset.from && nearest(edge.getTotalLength()) === edge.dataset.to;
+                    }),
+                    painted: [...document.querySelectorAll('.gift-cycle path[data-from]')].every(edge => edge.getTotalLength() > 0 && getComputedStyle(edge).stroke !== 'none' && getComputedStyle(edge).visibility === 'visible' && Number(getComputedStyle(edge).opacity) > 0),
+                    visible: getComputedStyle(document.querySelector('.gift-graph-window')).visibility === 'visible' && !document.querySelector('.gift-graph-window').hidden && [...document.querySelectorAll('.gift-node')].every(node => node.getBoundingClientRect().width > 0 && node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth),
+                    overflow: document.documentElement.scrollWidth > innerWidth,
+                    markers: [...document.querySelectorAll('.gift-cycle path[data-from]')].every(edge => getComputedStyle(edge).markerEnd !== 'none'),
+                };
+            })()`);
+            if (JSON.stringify(sorted(result.list)) !== JSON.stringify(sorted(expected)) ||
+                JSON.stringify(sorted(result.arrows)) !== JSON.stringify(sorted(expected)) ||
+                result.nodes.length !== count || result.nodes.some(([name, text]) => !name || name !== text) ||
+                !result.geometry || !result.painted || !result.visible || result.overflow || !result.markers) throw new Error(label + ': results differ from personal assignments or do not fit viewport');
+        }
+        await assertResult();
+        await navigate(path); // Re-read persisted snapshot, rather than only the close response.
+        await assertResult();
+        const shot = await call('Page.captureScreenshot', {format: 'png', captureBeyondViewport: true});
+        await writeFile(`${screenshotDir}/${label}.png`, Buffer.from(shot.data, 'base64'));
+        // Shared visibility must also work for a different participant after a new login.
+        await form('/account/logout', {}, 'Создать аккаунт');
+        await navigate('/login');
+        await form('/account/login', {email: emails[0], password}, 'Новая игра');
+        await navigate(path);
+        await assertResult();
+        console.log('PASS: ' + label + ' create/configure/native draw/private assignments/close/persisted graph/participant');
+    }
+}
+
 async function reviewGiftGraph() {
     const suffix = randomUUID().slice(0, 8);
     const emails = Array.from({length: 5}, (_, i) => `gift-${suffix}-${i}@example.test`);
@@ -137,6 +267,8 @@ async function reviewGiftGraph() {
     console.log('PASS: closed game gift graph at 360/390/768/1440, directions, labels, keyboard, and list with JavaScript or SVG.js unavailable');
 }
 
+try {
+if (process.env.SANTA_GIFT_GRAPH_ONLY !== '1') {
 const suffix=randomUUID().slice(0,8);
 const emails=[`browser-${suffix}-a@example.test`,`browser-${suffix}-b@example.test`];
 const password='Browser-Gift-Password42!';
@@ -179,7 +311,18 @@ await navigate('/login?error=login_failed');await reviewPage('login-error');
 await navigate('/not-found');await reviewPage('not-found');
 await navigate('/Error');await reviewPage('error');
 console.log('PASS: responsive pages at 360/390/768/1440, labels, images, disabled draw, screenshots;  real browser forms, registration/login/logout, saved roster, draw, two private recipients, mobile width');
-if (await evaluate(`fetch('/health/ready').then(res => res.headers.get('X-Santa-Backend') === 'go')`)) {
+}
+await call('Page.enable');
+await navigate('/');
+const isGo = await evaluate(`fetch('/health/ready').then(res => res.headers.get('X-Santa-Backend') === 'go')`);
+if (isGo || process.env.SANTA_GIFT_GRAPH_ONLY === '1') await reviewGiftGraphMatrix();
+if (isGo) {
+    if (await evaluate(`!!document.querySelector('form[action="/account/logout"]')`)) {
+        await form('/account/logout', {}, 'Создать аккаунт');
+    }
     await reviewGiftGraph();
 }
-ws.close();
+} finally {
+    ws.close();
+    await fetch(cdp + '/json/close/' + tab.id);
+}

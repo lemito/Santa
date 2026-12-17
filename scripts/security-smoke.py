@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Small live security smoke; never prints credentials or response bodies."""
 import os
+import http.client
+import urllib.parse
 import sys
 import urllib.error
 import urllib.request
@@ -43,7 +45,21 @@ def main():
     status, _ = request("/api/games", "GET")
     assert status == 401, f"anonymous API expected 401, got {status}"
 
-    status, _ = request("/health", "POST", b"x" * (REQUEST_LIMIT + 1), {"Content-Type": "application/octet-stream"})
+    # Read the early 413 before sending a large body. urllib can otherwise
+    # report BrokenPipe when Go rejects Content-Length and closes the socket.
+    target = urllib.parse.urlsplit(BASE)
+    connection_type = http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection
+    connection = connection_type(target.hostname, target.port, timeout=5)
+    try:
+        connection.putrequest("POST", target.path.rstrip("/") + "/health")
+        connection.putheader("Content-Type", "application/octet-stream")
+        connection.putheader("Content-Length", str(REQUEST_LIMIT + 1))
+        connection.endheaders()
+        response = connection.getresponse()
+        status = response.status
+        response.read()
+    finally:
+        connection.close()
     assert status == 413, f"oversized body expected 413, got {status}"
     print("security smoke: PASS")
 

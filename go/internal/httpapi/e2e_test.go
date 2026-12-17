@@ -174,6 +174,34 @@ func TestProductionHTTPPath(t *testing.T) {
 	checkGiftPage(t, owner, page, http.StatusOK, false)
 	checkGiftPage(t, clients[1], page, http.StatusOK, false)
 
+	// A failed close must neither disclose results nor create a snapshot.
+	// Store.Close intentionally returns the same conflict for a non-owner,
+	// nonexistent game, or wrong state; the denial must leave storage untouched.
+	for _, attempt := range []struct {
+		name   string
+		client *http.Client
+		csrf   string
+		want   int
+	}{
+		{"participant", clients[1], sessionCSRF(t, clients[1], httpServer.URL), http.StatusConflict},
+		{"outsider", clients[3], sessionCSRF(t, clients[3], httpServer.URL), http.StatusConflict},
+		{"anonymous", anonymous, "", http.StatusUnauthorized},
+		{"owner without csrf", owner, "", http.StatusForbidden},
+	} {
+		status, _ := jsonRequest(t, attempt.client, path+"/close", http.MethodPost, attempt.csrf, map[string]string{"visibility": "participants"})
+		if status != attempt.want {
+			t.Fatalf("%s close status=%d, want %d", attempt.name, status, attempt.want)
+		}
+		var state string
+		var snapshots int
+		if err := db.QueryRowContext(ctx, `SELECT "State", (SELECT count(*) FROM "GameGiftGraphs" WHERE "GameId"=$1) FROM "Games" WHERE "Id"=$1`, created.ID).Scan(&state, &snapshots); err != nil {
+			t.Fatal(err)
+		}
+		if state != "Published" || snapshots != 0 {
+			t.Fatalf("%s changed state=%s snapshots=%d", attempt.name, state, snapshots)
+		}
+		checkGiftPage(t, owner, page, http.StatusOK, false)
+	}
 	csrf = sessionCSRF(t, owner, httpServer.URL)
 	status, body = jsonRequest(t, owner, path+"/close", http.MethodPost, csrf, map[string]string{"visibility": "public"})
 	if status != http.StatusUnprocessableEntity {
